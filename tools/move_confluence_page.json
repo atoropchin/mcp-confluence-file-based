@@ -1,0 +1,47 @@
+{
+  "name": "move_confluence_page",
+  "description": "Move an existing Confluence page to another parent page. Pass pageId/pageUrl, newParentPageId/newParentPageUrl, and expectedVersion. BEFORE moving, the tool verifies that current page version equals expectedVersion; if not, it returns a version-mismatch error and does not write. Move keeps the same page and therefore keeps its attachments.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "pageId": {
+        "type": "string",
+        "description": "Numeric page ID to move. Ignored if pageUrl is set and parses successfully."
+      },
+      "pageUrl": {
+        "type": "string",
+        "description": "Page URL to move on the same host as baseUrl."
+      },
+      "newParentPageId": {
+        "type": "string",
+        "description": "Numeric new parent page ID. Ignored if newParentPageUrl is set and parses successfully."
+      },
+      "newParentPageUrl": {
+        "type": "string",
+        "description": "New parent page URL on the same host as baseUrl."
+      },
+      "expectedVersion": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Version number of the page at the moment it was last read with get_confluence_page. If Confluence reports a different version at move time, the tool returns an error and does not write."
+      }
+    },
+    "required": [
+      "expectedVersion"
+    ],
+    "allOf": [
+      {
+        "anyOf": [
+          { "required": ["pageId"] },
+          { "required": ["pageUrl"] }
+        ]
+      },
+      {
+        "anyOf": [
+          { "required": ["newParentPageId"] },
+          { "required": ["newParentPageUrl"] }
+        ]
+      }
+    ]
+  }
+}

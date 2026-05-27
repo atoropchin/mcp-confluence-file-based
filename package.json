@@ -1,0 +1,64 @@
+{
+  "name": "mcp-confluence-file-based",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "MCP server for Confluence (read/update pages via PAT) with file-based body flow",
+  "main": "dist/server.js",
+  "bin": {
+    "mcp-confluence-file-based": "./dist/server.js"
+  },
+  "files": [
+    "dist/",
+    "tools/",
+    "docs/",
+    "README.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "start": "npm run build && node dist/server.js",
+    "build": "node -e \"require('node:fs').rmSync('dist',{ recursive:true, force:true })\" && tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "check": "npm run typecheck",
+    "test": "npm run build && node --test",
+    "pack:dry-run": "npm pack --dry-run",
+    "prepublishOnly": "npm run check && npm test && npm run build"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "confluence",
+    "atlassian",
+    "confluence-data-center",
+    "on-prem"
+  ],
+  "author": {
+    "name": "Andrey Toropchin",
+    "email": "a.s.toropchin@gmail.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/atoropchin/mcp-confluence-file-based.git"
+  },
+  "bugs": {
+    "url": "https://github.com/atoropchin/mcp-confluence-file-based/issues"
+  },
+  "homepage": "https://github.com/atoropchin/mcp-confluence-file-based#readme",
+  "engines": {
+    "node": ">=20",
+    "npm": ">=10"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.28.0",
+    "undici": "^6.24.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.4.16",
+    "@types/node": "^20.17.57",
+    "typescript": "^5.6.3"
+  }
+}

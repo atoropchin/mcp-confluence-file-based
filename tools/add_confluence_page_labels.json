@@ -1,0 +1,36 @@
+{
+  "name": "add_confluence_page_labels",
+  "description": "Add one or more labels to a Confluence page. Pass pageId or pageUrl and labels. Idempotent: labels that already exist are ignored.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "pageId": {
+        "type": "string",
+        "description": "Numeric page ID. Ignored if pageUrl parses successfully."
+      },
+      "pageUrl": {
+        "type": "string",
+        "description": "Page URL, e.g. https://.../pages/viewpage.action?pageId=191004076 or /display/SPACE/Title"
+      },
+      "labels": {
+        "oneOf": [
+          {
+            "type": "string",
+            "description": "Single label name to add."
+          },
+          {
+            "type": "array",
+            "description": "List of label names to add.",
+            "items": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Label or labels to add."
+      }
+    },
+    "required": [
+      "labels"
+    ]
+  }
+}

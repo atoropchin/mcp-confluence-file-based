@@ -1,0 +1,17 @@
+{
+  "name": "get_confluence_page",
+  "description": "Fetch a Confluence page. The storage-XHTML body is ALWAYS saved to a local cache file (cache path from CONFLUENCE_CACHE_DIR, or OS temp directory by default) and the response returns ONLY metadata plus the absolute file path, so the chat context is never flooded with large XML. Read that file with your file tools. Pass pageId or pageUrl (full URL, /display/SPACE/Title, /spaces/SPACE/pages/NUM/slug, or viewpage.action?pageId=... on the same host as baseUrl). If both are empty, defaultPageId from CONFLUENCE_DEFAULT_PAGE_ID is used. Note to caller: do NOT split the file by byte/character length — you will cut XML tags. Search with Grep and extract whole <tr>/<table>/<ac:structured-macro> blocks.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "pageId": {
+        "type": "string",
+        "description": "Numeric page ID. Ignored if pageUrl is set and parses successfully."
+      },
+      "pageUrl": {
+        "type": "string",
+        "description": "Confluence URL on the same host as baseUrl, e.g. https://.../display/LOYAL/audit-service or /display/LOYAL/audit-service"
+      }
+    }
+  }
+}
