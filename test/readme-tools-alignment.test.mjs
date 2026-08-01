@@ -16,7 +16,7 @@ const toolsDir = path.join(packageRoot, "tools");
 
 function extractReadmeTools(readmeText) {
   const sectionMatch = readmeText.match(
-    /## (?:Tools|Herramientas|工具)([\s\S]*?)(?:\n## |\n$)/
+    /## Tools([\s\S]*?)(?:\n## |\n$)/
   );
   assert.ok(sectionMatch, "README must contain tools section");
   const section = sectionMatch[1];
@@ -48,9 +48,10 @@ function readDescriptorTools(dir) {
 // Start (with ENV / npx / local-run subsections), Security, Documentation.
 const sectionOrderMatchers = [
   /##\s+(Example Workflow|Пример работы|Flujo de ejemplo|示例工作流)/,
-  /##\s+(Tools|Herramientas|工具)/,
+  // Protocol-level section headings (Tools, Runtime Configuration) stay English in all translations.
+  /##\s+Tools/,
   /##\s+(Quick Start|Быстрый старт|Inicio rápido|快速开始)/,
-  /###\s+(Runtime Configuration \(ENV\)|Configuración en tiempo de ejecución \(ENV\)|运行时配置 \(ENV\))/,
+  /###\s+Runtime Configuration \(ENV\)/,
   /###\s+(npx \(recommended\)|npx \(рекомендуется\)|npx \(recomendado\)|npx（推荐）)/,
   /###\s+(Local run from sources|Локальный запуск из исходников|Ejecución local desde fuentes|从源码本地运行)/,
   /##\s+(Security Considerations|Безопасность|Consideraciones de seguridad|安全注意事项)/,

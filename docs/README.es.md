@@ -40,7 +40,7 @@ En resumen: el asistente trae la página a un archivo XHTML local, edita y verif
 
 Si alguien cambió la página entre los pasos 7 y 13, la comprobación de versión falla y la actualización se rechaza con un error `VersionMismatch` — el asistente vuelve a leer la página y reaplica los cambios, así el trabajo de nadie se sobrescribe silenciosamente.
 
-## Herramientas
+## Tools
 
 | Herramienta | Descripción |
 | --- | --- |
@@ -62,7 +62,7 @@ Si alguien cambió la página entre los pasos 7 y 13, la comprobación de versi�
 2. **Conecta el servidor a tu asistente de IA.** Copia el fragmento JSON de abajo en la configuración MCP de tu asistente (Cursor, Claude Desktop u otro cliente compatible con MCP) y rellena la URL de tu Confluence y el token. Se requiere Node.js 20+ instalado; si tienes dudas, pregunta a tu equipo de TI.
 3. **Comprueba que funciona.** Pide al asistente: «Muéstrame esta página de Confluence: `<pega el enlace de una página>`». Debería obtener la página y describirla.
 
-### Configuración en tiempo de ejecución (ENV)
+### Runtime Configuration (ENV)
 
 - `CONFLUENCE_BASE_URL` (obligatoria) — URL raíz de tu instancia de Confluence, por ejemplo `https://confluence.example.com`.
 - `CONFLUENCE_PAT` (obligatoria) — Personal Access Token con el que se autentica el servidor.

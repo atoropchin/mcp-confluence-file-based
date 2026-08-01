@@ -40,7 +40,7 @@
 
 如果在步骤 7 和 13 之间有人修改了页面，版本校验会失败，更新会以 `VersionMismatch` 错误被拒绝——助手重新读取页面并重新应用修改，因此任何人的工作都不会被悄悄覆盖。
 
-## 工具
+## Tools
 
 | 工具 | 描述 |
 | --- | --- |
@@ -62,7 +62,7 @@
 2. **将服务器连接到你的 AI 助手。** 把下面的 JSON 片段复制到助手的 MCP 配置中（Cursor、Claude Desktop 或其他支持 MCP 的客户端），并填入你的 Confluence URL 和令牌。需要安装 Node.js 20+；不确定的话请咨询你的 IT 团队。
 3. **验证是否正常。** 问助手：「给我看看这个 Confluence 页面：`<粘贴页面链接>`」。它应当获取该页面并进行描述。
 
-### 运行时配置 (ENV)
+### Runtime Configuration (ENV)
 
 - `CONFLUENCE_BASE_URL`（必填）— 你的 Confluence 实例的根 URL，例如 `https://confluence.example.com`。
 - `CONFLUENCE_PAT`（必填）— 服务器用于认证的 Personal Access Token。
