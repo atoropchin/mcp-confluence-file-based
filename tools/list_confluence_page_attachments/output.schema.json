@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:list_confluence_page_attachments:output",
+  "title": "List Confluence Page Attachments Output",
+  "description": "Successful structuredContent containing at most 100 attachment metadata records and no binary data or download URL.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "attachmentCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "attachments": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/attachment"
+          }
+        }
+  },
+  "required": ["pageId", "attachmentCount", "attachments"],
+  "$defs": {
+    "attachment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "attachmentId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mediaType": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fileSize": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "attachmentId",
+        "filename",
+        "mediaType",
+        "fileSize",
+        "version",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  }
+}

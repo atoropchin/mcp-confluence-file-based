@@ -1,10 +1,10 @@
-import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import { ToolError } from "./tool-error.js";
 
 export function parseExpectedVersion(value: unknown): number {
   const expectedVersion = Number(value);
   if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
-    throw new McpError(
-      ErrorCode.InvalidParams,
+    throw new ToolError(
+      "InvalidParams",
       "expectedVersion is required (integer >= 1, the page version you read with get_confluence_page)"
     );
   }

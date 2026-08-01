@@ -2,7 +2,7 @@ import { Agent, fetch as undiciFetch } from "undici";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_REDIRECTIONS = 10;
-const DEFAULT_MAX_TOTAL_CHILD_PAGES = 5000;
+const DEFAULT_MAX_TOTAL_PAGES = 5000;
 const MAX_ERROR_BODY_CHARS = 500;
 const MAX_PUBLIC_ERROR_SNIPPET_CHARS = 200;
 const FETCH_TIMEOUT_MS_READ = 30_000;
@@ -61,6 +61,13 @@ interface LabelsListResponse<T = unknown> {
   labels: T[];
 }
 
+export interface CreatedLabelsResponse<T = unknown> {
+  status: number;
+  text: string;
+  createdLabels: T[];
+  invalidJson?: boolean;
+}
+
 interface ChildPagesListResponse<T = unknown> {
   status: number;
   text: string;
@@ -82,6 +89,13 @@ export function formatFetchError(e: unknown): FetchErrorShape {
 
 function truncateForError(text: string): string {
   return text.length > MAX_ERROR_BODY_CHARS ? `${text.slice(0, MAX_ERROR_BODY_CHARS)}...[truncated]` : text;
+}
+
+/** Trims a REST batch so that `alreadyCollected + result.length` never exceeds `hardLimit` (D5: exact hard cap, no overshoot). */
+function capBatch<T>(hardLimit: number, alreadyCollected: number, batch: T[]): T[] {
+  const remaining = hardLimit - alreadyCollected;
+  if (remaining <= 0) return [];
+  return batch.slice(0, remaining);
 }
 
 export function publicErrorSnippet(text: string): string {
@@ -176,7 +190,14 @@ export async function fetchConfluence(
   options: FetchOptions,
   insecureTls: boolean,
   kind: OperationKind,
-  operation: string
+  operation: string,
+  /**
+   * Optional per-attempt body factory. Some request bodies (e.g. multipart `FormData`) are
+   * safest when rebuilt fresh on every retry attempt rather than reused as-is; when provided,
+   * this overrides `options.body` on each attempt instead of relying on Node's global fetch
+   * being able to replay the same `FormData`/`Blob` instance across attempts.
+   */
+  bodyFactory?: () => FetchOptions["body"]
 ): Promise<Awaited<ReturnType<typeof undiciFetch>>> {
   assertBreakerAllows(operation);
   const maxAttempts = kind === "write" ? RETRY_MAX_ATTEMPTS_WRITE : RETRY_MAX_ATTEMPTS_READ;
@@ -186,6 +207,7 @@ export async function fetchConfluence(
     try {
       const response = await undiciFetch(target, {
         ...options,
+        ...(bodyFactory ? { body: bodyFactory() } : {}),
         signal: AbortSignal.timeout(timeoutMs),
         redirect: "follow",
         dispatcher: insecureTls ? insecureAgent : defaultAgent,
@@ -230,7 +252,7 @@ export async function fetchPageJsonById(
   pat: string,
   insecureTls: boolean
 ): Promise<JsonPageResponse> {
-  const target = `${baseUrl}/rest/api/content/${encodeURIComponent(pageId)}?expand=body.storage,version,space`;
+  const target = `${baseUrl}/rest/api/content/${encodeURIComponent(pageId)}?expand=body.storage,version,space,ancestors,history`;
   const options = { method: "GET", headers: buildAuthHeaders(pat) };
   const r = await fetchConfluence(target, options, insecureTls, "read", "fetchPageJsonById");
   const text = await r.text();
@@ -244,7 +266,7 @@ export async function fetchPageJsonByDisplay(
   pat: string,
   insecureTls: boolean
 ): Promise<JsonListResponse> {
-  const q = new URLSearchParams({ spaceKey, title, expand: "body.storage,version,space" });
+  const q = new URLSearchParams({ spaceKey, title, expand: "body.storage,version,space,ancestors,history" });
   const target = `${baseUrl}/rest/api/content?${q.toString()}`;
   const options = { method: "GET", headers: buildAuthHeaders(pat) };
   const r = await fetchConfluence(target, options, insecureTls, "read", "fetchPageJsonByDisplay");
@@ -276,7 +298,7 @@ export async function createPage(
   insecureTls: boolean,
   payload: CreatePageInput
 ): Promise<JsonPageResponse> {
-  const target = `${baseUrl}/rest/api/content`;
+  const target = `${baseUrl}/rest/api/content?expand=version,space,ancestors`;
   const options = {
     method: "POST",
     headers: { ...buildAuthHeaders(pat), "Content-Type": "application/json" },
@@ -310,7 +332,7 @@ export async function updatePage(
   insecureTls: boolean,
   payload: UpdatePageInput
 ): Promise<JsonPageResponse> {
-  const target = `${baseUrl}/rest/api/content/${encodeURIComponent(payload.pageId)}`;
+  const target = `${baseUrl}/rest/api/content/${encodeURIComponent(payload.pageId)}?expand=version,space,ancestors`;
   const options = {
     method: "PUT",
     headers: { ...buildAuthHeaders(pat), "Content-Type": "application/json" },
@@ -348,7 +370,7 @@ export async function movePage(
   insecureTls: boolean,
   payload: MovePageInput
 ): Promise<JsonPageResponse> {
-  const target = `${baseUrl}/rest/api/content/${encodeURIComponent(payload.pageId)}`;
+  const target = `${baseUrl}/rest/api/content/${encodeURIComponent(payload.pageId)}?expand=version,space,ancestors`;
   const options = {
     method: "PUT",
     headers: { ...buildAuthHeaders(pat), "Content-Type": "application/json" },
@@ -373,15 +395,15 @@ export async function fetchAllChildPages(
   pat: string,
   insecureTls: boolean,
   pageLimit: number,
-  maxTotalChildPages: number
+  maxTotalPages: number
 ): Promise<ChildPagesListResponse> {
   const limit = Math.min(Math.max(Number(pageLimit) || 50, 1), 250);
-  const hardLimit = Math.max(1, Math.floor(Number(maxTotalChildPages) || DEFAULT_MAX_TOTAL_CHILD_PAGES));
+  const hardLimit = Math.max(1, Math.floor(Number(maxTotalPages) || DEFAULT_MAX_TOTAL_PAGES));
   const pages: unknown[] = [];
   let start = 0;
 
   for (;;) {
-    const qs = new URLSearchParams({ start: String(start), limit: String(limit), expand: "space" });
+    const qs = new URLSearchParams({ start: String(start), limit: String(limit), expand: "space,version,extensions" });
     const target = `${baseUrl}/rest/api/content/${encodeURIComponent(pageId)}/child/page?${qs}`;
     const options = { method: "GET", headers: buildAuthHeaders(pat) };
     const r = await fetchConfluence(target, options, insecureTls, "read", "fetchAllChildPages");
@@ -396,12 +418,59 @@ export async function fetchAllChildPages(
     }
 
     const batch = Array.isArray(data.results) ? data.results : [];
-    pages.push(...batch);
+    pages.push(...capBatch(hardLimit, pages.length, batch));
     if (batch.length < limit || pages.length >= hardLimit) break;
     start += limit;
   }
 
   return { status: 200, text: "", pages };
+}
+
+export async function searchContent(
+  baseUrl: string,
+  pat: string,
+  insecureTls: boolean,
+  cql: string,
+  pageLimit: number,
+  maxTotalPages: number
+): Promise<JsonListResponse> {
+  const limit = Math.min(Math.max(Number(pageLimit) || 50, 1), 250);
+  const hardLimit = Math.max(1, Math.floor(Number(maxTotalPages) || DEFAULT_MAX_TOTAL_PAGES));
+  const results: unknown[] = [];
+  let start = 0;
+
+  for (;;) {
+    const qs = new URLSearchParams({
+      cql,
+      start: String(start),
+      limit: String(limit),
+      expand: "space,version,history",
+    });
+    const target = `${baseUrl}/rest/api/content/search?${qs}`;
+    const options = { method: "GET", headers: buildAuthHeaders(pat) };
+    const r = await fetchConfluence(target, options, insecureTls, "read", "searchContent");
+    const text = await r.text();
+    if (r.status !== 200) return { status: r.status, text, results };
+
+    let data: { results?: unknown[] };
+    try {
+      data = JSON.parse(text) as { results?: unknown[] };
+    } catch {
+      return {
+        status: r.status,
+        text: `Invalid JSON: ${truncateForError(text)}`,
+        results,
+        invalidJson: true,
+      };
+    }
+
+    const batch = Array.isArray(data.results) ? data.results : [];
+    results.push(...capBatch(hardLimit, results.length, batch));
+    if (batch.length < limit || results.length >= hardLimit) break;
+    start += limit;
+  }
+
+  return { status: 200, text: "", results };
 }
 
 export async function fetchAllPageLabels(
@@ -445,7 +514,7 @@ export async function addPageLabels(
   pat: string,
   insecureTls: boolean,
   labelNames: string[]
-): Promise<JsonPageResponse> {
+): Promise<CreatedLabelsResponse> {
   const target = `${baseUrl}/rest/api/content/${encodeURIComponent(pageId)}/label`;
   const body = labelNames.map((name) => ({ prefix: "global", name }));
   const options = {
@@ -455,7 +524,18 @@ export async function addPageLabels(
   };
   const r = await fetchConfluence(target, options, insecureTls, "write", "addPageLabels");
   const text = await r.text();
-  return parseJsonIfSuccess(r.status, text, [200, 201]);
+  if (r.status !== 200 && r.status !== 201) return { status: r.status, text, createdLabels: [] };
+  try {
+    const data = JSON.parse(text) as { results?: unknown[] };
+    return { status: r.status, text, createdLabels: Array.isArray(data.results) ? data.results : [] };
+  } catch {
+    return {
+      status: r.status,
+      text: `Invalid JSON in HTTP ${r.status} response: ${truncateForError(text)}`,
+      createdLabels: [],
+      invalidJson: true,
+    };
+  }
 }
 
 export async function removePageLabel(
@@ -470,4 +550,144 @@ export async function removePageLabel(
   const options = { method: "DELETE", headers: buildAuthHeaders(pat) };
   const r = await fetchConfluence(target, options, insecureTls, "write", "removePageLabel");
   return { status: r.status, text: await r.text() };
+}
+
+interface AttachmentsListResponse<T = unknown> {
+  status: number;
+  text: string;
+  attachments: T[];
+}
+
+/** Paginates `GET .../child/attachment` up to `hardLimit` items with an exact hard cap (D5, no overshoot). */
+export async function fetchPageAttachments(
+  baseUrl: string,
+  pageId: string,
+  pat: string,
+  insecureTls: boolean,
+  hardLimit: number
+): Promise<AttachmentsListResponse> {
+  const cap = Math.max(1, Math.floor(Number(hardLimit) || 1));
+  const limit = Math.min(cap, 100);
+  const attachments: unknown[] = [];
+  let start = 0;
+
+  for (;;) {
+    const qs = new URLSearchParams({ start: String(start), limit: String(limit), expand: "history,version" });
+    const target = `${baseUrl}/rest/api/content/${encodeURIComponent(pageId)}/child/attachment?${qs}`;
+    const options = { method: "GET", headers: buildAuthHeaders(pat) };
+    const r = await fetchConfluence(target, options, insecureTls, "read", "fetchPageAttachments");
+    const text = await r.text();
+    if (r.status !== 200) return { status: r.status, text, attachments };
+
+    let data: { results?: unknown[] };
+    try {
+      data = JSON.parse(text) as { results?: unknown[] };
+    } catch {
+      return { status: r.status, text: `Invalid JSON: ${truncateForError(text)}`, attachments };
+    }
+
+    const batch = Array.isArray(data.results) ? data.results : [];
+    attachments.push(...capBatch(cap, attachments.length, batch));
+    if (batch.length < limit || attachments.length >= cap) break;
+    start += limit;
+  }
+
+  return { status: 200, text: "", attachments };
+}
+
+/** Exact (case-sensitive) filename lookup used for upload create-vs-new-version detection (D7). */
+export async function fetchAttachmentByFilename(
+  baseUrl: string,
+  pageId: string,
+  filename: string,
+  pat: string,
+  insecureTls: boolean
+): Promise<JsonListResponse> {
+  const qs = new URLSearchParams({ filename, expand: "history,version" });
+  const target = `${baseUrl}/rest/api/content/${encodeURIComponent(pageId)}/child/attachment?${qs}`;
+  const options = { method: "GET", headers: buildAuthHeaders(pat) };
+  const r = await fetchConfluence(target, options, insecureTls, "read", "fetchAttachmentByFilename");
+  const text = await r.text();
+  if (r.status !== 200) return { status: r.status, text, results: [] };
+  try {
+    const data = JSON.parse(text) as { results?: unknown[] };
+    return { status: r.status, text, results: Array.isArray(data.results) ? data.results : [] };
+  } catch {
+    return {
+      status: r.status,
+      text: `Invalid JSON in HTTP ${r.status} response: ${truncateForError(text)}`,
+      results: [],
+      invalidJson: true,
+    };
+  }
+}
+
+/** Follow-up GET used when an upload response omits `history`/`version` (R3). */
+export async function fetchAttachmentById(
+  baseUrl: string,
+  attachmentId: string,
+  pat: string,
+  insecureTls: boolean
+): Promise<JsonPageResponse> {
+  const target = `${baseUrl}/rest/api/content/${encodeURIComponent(attachmentId)}?expand=history,version`;
+  const options = { method: "GET", headers: buildAuthHeaders(pat) };
+  const r = await fetchConfluence(target, options, insecureTls, "read", "fetchAttachmentById");
+  const text = await r.text();
+  return parseJsonIfSuccess(r.status, text, [200]);
+}
+
+export interface AttachmentUploadPayload {
+  filename: string;
+  buffer: Buffer;
+}
+
+/**
+ * Node 20 / undici global `FormData`+`Blob`; the runtime sets `multipart/form-data` with a
+ * boundary automatically and must not be overridden with a manual `Content-Type` header.
+ */
+function buildAttachmentFormData(payload: AttachmentUploadPayload): FormData {
+  const form = new FormData();
+  form.append("file", new Blob([payload.buffer]), payload.filename);
+  form.append("minorEdit", "true");
+  return form;
+}
+
+function attachmentHeaders(pat: string): Record<string, string> {
+  // D8: Confluence Server/DC XSRF filter rejects multipart writes without this header.
+  return { ...buildAuthHeaders(pat), "X-Atlassian-Token": "no-check" };
+}
+
+/** Creates a new attachment. Confluence responds with `{results: [attachment]}` (R3). */
+export async function uploadAttachment(
+  baseUrl: string,
+  pageId: string,
+  pat: string,
+  insecureTls: boolean,
+  payload: AttachmentUploadPayload
+): Promise<JsonPageResponse> {
+  const target = `${baseUrl}/rest/api/content/${encodeURIComponent(pageId)}/child/attachment`;
+  const options = { method: "POST", headers: attachmentHeaders(pat) };
+  const r = await fetchConfluence(target, options, insecureTls, "write", "uploadAttachment", () =>
+    buildAttachmentFormData(payload)
+  );
+  const text = await r.text();
+  return parseJsonIfSuccess(r.status, text, [200, 201]);
+}
+
+/** Uploads a new version of an existing attachment. Confluence responds with a bare attachment object, no `results` wrapper (R3). */
+export async function uploadAttachmentVersion(
+  baseUrl: string,
+  pageId: string,
+  attachmentId: string,
+  pat: string,
+  insecureTls: boolean,
+  payload: AttachmentUploadPayload
+): Promise<JsonPageResponse> {
+  const target = `${baseUrl}/rest/api/content/${encodeURIComponent(pageId)}/child/attachment/${encodeURIComponent(attachmentId)}/data`;
+  const options = { method: "POST", headers: attachmentHeaders(pat) };
+  const r = await fetchConfluence(target, options, insecureTls, "write", "uploadAttachmentVersion", () =>
+    buildAttachmentFormData(payload)
+  );
+  const text = await r.text();
+  return parseJsonIfSuccess(r.status, text, [200, 201]);
 }

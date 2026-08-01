@@ -1,0 +1,11 @@
+{
+  "name": "list_confluence_pages",
+  "title": "List Confluence Pages",
+  "description": "List Confluence page or blog post metadata using server-built allowlisted CQL, an explicit spaceKey, at least one limiting filter, and server-managed pagination.",
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": true
+  }
+}

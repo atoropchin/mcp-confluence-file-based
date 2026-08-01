@@ -12,9 +12,34 @@ El enfoque es especialmente útil para Confluence Data Center / On-Premise y ent
 
 1. El cliente MCP llama a una herramienta, por ejemplo `get_confluence_page`, con `pageId` o `pageUrl`.
 2. El servidor obtiene los datos de la página desde la API REST de Confluence.
-3. Para operaciones de lectura, el storage XHTML se guarda en la caché local (`CONFLUENCE_CACHE_DIR` o el directorio temporal del sistema), y la respuesta devuelve metadatos más `BodyFile`.
+3. Para operaciones de lectura, el storage XHTML se guarda en la caché local (`CONFLUENCE_CACHE_DIR` o el directorio temporal del sistema), y `structuredContent` de la respuesta devuelve metadatos más una ruta `bodyFile`.
 4. El LLM lee y edita XHTML en archivos locales en lugar de trabajar con cargas inline.
-5. Para escrituras, el cliente llama a `update_confluence_page` o `create_confluence_page` con rutas de archivo (`newContentFile` / `bodyStorageFile`).
+5. Para escrituras, el cliente llama a `update_confluence_page` o `create_confluence_page` con una ruta local `bodyFile` (`update_confluence_page` también requiere `expectedVersion`).
+
+Cada llamada a una herramienta devuelve solo JSON. En caso de éxito, `structuredContent` es un objeto plano que coincide con el `outputSchema` de la herramienta, y el arreglo `content` siempre está vacío. En caso de error, el resultado tiene `isError: true` y `structuredContent` es `{ "error": { "code", "message" } }`, donde `code` es uno de `InvalidParams`, `VersionMismatch`, `FileError`, `UpstreamError` o `InternalError`.
+
+### Ejemplo de extremo a extremo
+
+```text
+1) get_confluence_page(pageId="123")
+   -> structuredContent: {
+        "pageId": "123",
+        "version": 17,
+        "bodyFile": "/.../mcpcfb-get-123-v17-....xhtml",
+        "bodySha256": "..."
+      }
+
+2) Edita ese archivo XHTML localmente (preservando storage XHTML/macros válidos)
+
+3) update_confluence_page(
+     pageId="123",
+     bodyFile="/.../mcpcfb-get-123-v17-....xhtml",
+     expectedVersion=17
+   )
+   -> structuredContent: { "pageId": "123", "currentVersion": 17, "version": 18, ... }
+```
+
+Si la versión de Confluence cambió mientras tanto, la actualización se rechaza con un error `VersionMismatch`; vuelve a leer la página y reaplica los cambios.
 
 ## Por qué storage XHTML en un archivo
 
@@ -25,14 +50,17 @@ El enfoque es especialmente útil para Confluence Data Center / On-Premise y ent
 
 | Herramienta | Descripción |
 | --- | --- |
-| `get_confluence_page` | Obtiene una página y guarda el cuerpo en un archivo de caché. |
+| `add_confluence_page_labels` | Agrega etiquetas a una página de forma idempotente. |
+| `create_confluence_page` | Crea una página desde un archivo local storage XHTML `bodyFile`. |
+| `get_confluence_page` | Obtiene una página y guarda su cuerpo en un archivo local `bodyFile`. |
 | `list_confluence_child_pages` | Lista las páginas hijas directas. |
-| `create_confluence_page` | Crea una página desde un archivo storage XHTML. |
-| `update_confluence_page` | Actualiza una página desde un archivo storage XHTML con comprobación estricta de versión. |
-| `move_confluence_page` | Mueve una página bajo un nuevo padre con comprobación estricta de versión. |
+| `list_confluence_page_attachments` | Lista metadatos de adjuntos de una página (hasta 100, sin binarios ni URLs de descarga). |
 | `list_confluence_page_labels` | Lista las etiquetas de una página. |
-| `add_confluence_page_labels` | Agrega etiquetas de forma idempotente. |
-| `remove_confluence_page_labels` | Elimina etiquetas de forma idempotente. |
+| `list_confluence_pages` | Lista páginas mediante filtros estructurados de allowlist (space, fechas, título, etiqueta, parent/ancestor) con CQL generado por el servidor. |
+| `move_confluence_page` | Mueve una página bajo un nuevo padre con comprobación estricta de versión. |
+| `remove_confluence_page_labels` | Elimina etiquetas de una página de forma idempotente. |
+| `update_confluence_page` | Actualiza una página desde un archivo local `bodyFile` con comprobación estricta de versión. |
+| `upload_confluence_page_attachment` | Sube un archivo local como adjunto de página, creándolo o generando una nueva versión de un filename existente. |
 
 ## Configuración en tiempo de ejecución (ENV)
 
@@ -40,12 +68,13 @@ El enfoque es especialmente útil para Confluence Data Center / On-Premise y ent
 | --- | --- | --- |
 | `CONFLUENCE_BASE_URL` | Sí | URL base, por ejemplo `https://confluence.example.com`. |
 | `CONFLUENCE_PAT` | Sí | Personal Access Token de Confluence. |
-| `CONFLUENCE_DEFAULT_PAGE_ID` | No | ID de página de respaldo cuando la solicitud no incluye `pageId` ni `pageUrl`. |
 | `CONFLUENCE_INSECURE_TLS` | No | Usa `yes`, `true` o `1` solo en entornos confiables con TLS autofirmado. Cualquier otro valor (o ausencia de la variable) se interpreta como `false` (se registra una advertencia al iniciar). |
 | `CONFLUENCE_CACHE_DIR` | No | Ruta absoluta para los archivos storage XHTML en caché. |
 | `CONFLUENCE_CACHE_CLEANUP_INTERVAL_MS` | No | Intervalo de limpieza de caché en milisegundos. Por defecto es `60000`. |
 | `CONFLUENCE_BODY_FILE_MAX_BYTES` | No | Límite simétrico de archivos body (lectura/escritura), en bytes. El valor por defecto `0` no aplica hard cap (operator opt-in). |
-| `CONFLUENCE_MAX_TOTAL_CHILD_PAGES` | No | Límite duro del total de páginas hijas devueltas por `list_confluence_child_pages`. Por defecto `5000`. |
+| `CONFLUENCE_MAX_TOTAL_PAGES` | No | Límite duro del total de resultados devueltos por las herramientas de listado paginadas (`list_confluence_child_pages`, `list_confluence_pages`). Por defecto `5000`. |
+| `CONFLUENCE_MAX_TOTAL_CHILD_PAGES` | No | Alias obsoleto de `CONFLUENCE_MAX_TOTAL_PAGES`. Si se definen ambas, tiene prioridad `CONFLUENCE_MAX_TOTAL_PAGES`. |
+| `CONFLUENCE_ATTACHMENT_MAX_BYTES` | No | Tamaño máximo de archivo en bytes aceptado por `upload_confluence_page_attachment`. Por defecto `5242880` (5 MiB). |
 
 ## Configuración del cliente
 
@@ -61,7 +90,6 @@ El enfoque es especialmente útil para Confluence Data Center / On-Premise y ent
       "env": {
         "CONFLUENCE_BASE_URL": "https://confluence.example.com",
         "CONFLUENCE_PAT": "YOUR_PAT",
-        "CONFLUENCE_DEFAULT_PAGE_ID": "123456789",
         "CONFLUENCE_INSECURE_TLS": "false",
         "CONFLUENCE_CACHE_DIR": "/tmp/mcp-confluence-cache",
         "CONFLUENCE_CACHE_CLEANUP_INTERVAL_MS": "60000"

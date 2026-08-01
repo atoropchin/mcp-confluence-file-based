@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseConfluencePageRef } from "../dist/src/page-ref.js";
+import { parseConfluencePageRef, resolvePageRef } from "../dist/src/page-ref.js";
+import { ToolError } from "../dist/src/tool-error.js";
 
 test("parseConfluencePageRef parses query pageId", () => {
   const parsed = parseConfluencePageRef(
@@ -18,9 +19,56 @@ test("parseConfluencePageRef parses display URL", () => {
   assert.deepEqual(parsed, { kind: "display", spaceKey: "LOYAL", title: "audit-service" });
 });
 
-test("parseConfluencePageRef rejects foreign host", () => {
+test("parseConfluencePageRef rejects foreign host with an InvalidParams ToolError", () => {
   assert.throws(
     () => parseConfluencePageRef("https://evil.example.com/display/LOYAL/audit-service", "https://confluence.example.com"),
-    /pageUrl origin must match baseUrl origin/
+    (err) =>
+      err instanceof ToolError &&
+      err.code === "InvalidParams" &&
+      /pageUrl origin must match baseUrl origin/.test(err.message)
+  );
+});
+
+const noopDeps = { fetchPageJsonByDisplay: async () => ({ status: 200, text: "", results: [] }) };
+
+test("resolvePageRef returns pageId directly when provided", async () => {
+  const out = await resolvePageRef("", "191004076", "https://confluence.example.com", "PAT", false, noopDeps);
+  assert.deepEqual(out, { resolvedId: "191004076" });
+});
+
+test("resolvePageRef throws InvalidParams when neither pageId nor pageUrl is provided", async () => {
+  await assert.rejects(
+    () => resolvePageRef("", "", "https://confluence.example.com", "PAT", false, noopDeps),
+    (err) => err instanceof ToolError && err.code === "InvalidParams"
+  );
+});
+
+test("resolvePageRef throws InvalidParams for an unparseable pageUrl", async () => {
+  await assert.rejects(
+    () => resolvePageRef("not-a-confluence-url", "", "https://confluence.example.com", "PAT", false, noopDeps),
+    (err) => err instanceof ToolError && err.code === "InvalidParams" && /Could not parse/.test(err.message)
+  );
+});
+
+test("resolvePageRef throws UpstreamError when display-resolve HTTP call fails", async () => {
+  const deps = { fetchPageJsonByDisplay: async () => ({ status: 500, text: "boom", results: [] }) };
+  await assert.rejects(
+    () => resolvePageRef("/display/LOYAL/audit-service", "", "https://confluence.example.com", "PAT", false, deps),
+    (err) => err instanceof ToolError && err.code === "UpstreamError" && /HTTP 500/.test(err.message)
+  );
+});
+
+test("resolvePageRef throws UpstreamError when display-resolve finds no page", async () => {
+  await assert.rejects(
+    () => resolvePageRef("/display/LOYAL/audit-service", "", "https://confluence.example.com", "PAT", false, noopDeps),
+    (err) => err instanceof ToolError && err.code === "UpstreamError" && /No page found/.test(err.message)
+  );
+});
+
+test("resolvePageRef throws UpstreamError when display-resolve finds multiple pages", async () => {
+  const deps = { fetchPageJsonByDisplay: async () => ({ status: 200, text: "", results: [{ id: "1" }, { id: "2" }] }) };
+  await assert.rejects(
+    () => resolvePageRef("/display/LOYAL/audit-service", "", "https://confluence.example.com", "PAT", false, deps),
+    (err) => err instanceof ToolError && err.code === "UpstreamError" && /Multiple pages matched/.test(err.message)
   );
 });

@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:move_confluence_page:output",
+  "title": "Move Confluence Page Output",
+  "description": "Successful structuredContent returned after moving a page.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "newParentPageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "currentVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "ancestors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ancestor"
+          }
+        },
+        "link": {
+          "type": "string",
+          "format": "uri"
+        }
+  },
+  "required": [
+        "pageId",
+        "newParentPageId",
+        "title",
+        "type",
+        "status",
+        "currentVersion",
+        "version",
+        "ancestors",
+        "link"
+  ],
+  "$defs": {
+    "ancestor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": ["pageId", "title"]
+    }
+  }
+}

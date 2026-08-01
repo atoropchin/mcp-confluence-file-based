@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:remove_confluence_page_labels:output",
+  "title": "Remove Confluence Page Labels Output",
+  "description": "Successful structuredContent returned after removing labels.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "requestedLabels": {
+          "$ref": "#/$defs/labelNames"
+        },
+        "removedLabels": {
+          "$ref": "#/$defs/labelNames"
+        },
+        "alreadyAbsentLabels": {
+          "$ref": "#/$defs/labelNames"
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/label"
+          }
+        }
+  },
+  "required": [
+        "pageId",
+        "requestedLabels",
+        "removedLabels",
+        "alreadyAbsentLabels",
+        "labels"
+  ],
+  "$defs": {
+    "labelNames": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "label": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "labelId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "prefix": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["labelId", "name", "prefix"]
+    }
+  }
+}

@@ -1,6 +1,9 @@
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { handleGetConfluencePage } from "./get-page.js";
 import { handleListConfluenceChildPages } from "./list-children.js";
+import { handleListConfluencePages } from "./list-pages.js";
+import { handleListConfluencePageAttachments } from "./list-attachments.js";
+import { handleUploadConfluencePageAttachment } from "./upload-attachment.js";
 import {
   handleAddConfluencePageLabels,
   handleListConfluencePageLabels,
@@ -9,12 +12,18 @@ import {
 import { handleUpdateConfluencePage } from "./update-page.js";
 import { handleCreateConfluencePage } from "./create-page.js";
 import { handleMoveConfluencePage } from "./move-page.js";
+import { structuredError } from "../responses.js";
+import { formatAjvErrors } from "../validation.js";
+import { ToolError, type ToolErrorCode } from "../tool-error.js";
 import type { ToolContext, ToolHandler } from "../app-types.js";
 import type { ToolResult } from "../types.js";
 
 export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   get_confluence_page: handleGetConfluencePage,
   list_confluence_child_pages: handleListConfluenceChildPages,
+  list_confluence_pages: handleListConfluencePages,
+  list_confluence_page_attachments: handleListConfluencePageAttachments,
+  upload_confluence_page_attachment: handleUploadConfluencePageAttachment,
   list_confluence_page_labels: handleListConfluencePageLabels,
   add_confluence_page_labels: handleAddConfluencePageLabels,
   remove_confluence_page_labels: handleRemoveConfluencePageLabels,
@@ -23,6 +32,10 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   move_confluence_page: handleMoveConfluencePage,
 };
 
+function mcpErrorToToolErrorCode(e: McpError): ToolErrorCode {
+  return e.code === ErrorCode.InvalidParams ? "InvalidParams" : "InternalError";
+}
+
 export async function handleToolCall(
   name: string,
   args: Record<string, unknown> | undefined,
@@ -30,5 +43,34 @@ export async function handleToolCall(
 ): Promise<ToolResult> {
   const handler = TOOL_HANDLERS[name];
   if (!handler) throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${name}`);
-  return handler(ctx, args);
+
+  const validatorPair = ctx.validators.get(name);
+  if (validatorPair) {
+    const valid = validatorPair.validateInput(args ?? {});
+    if (!valid) {
+      return structuredError("InvalidParams", formatAjvErrors(validatorPair.validateInput.errors));
+    }
+  }
+
+  let result: ToolResult;
+  try {
+    result = await handler(ctx, args);
+  } catch (e) {
+    if (e instanceof ToolError) return structuredError(e.code, e.message);
+    if (e instanceof McpError) return structuredError(mcpErrorToToolErrorCode(e), e.message);
+    const message = e instanceof Error ? e.message : String(e);
+    return structuredError("InternalError", message);
+  }
+
+  if (validatorPair && !result.isError) {
+    const validOutput = validatorPair.validateOutput(result.structuredContent);
+    if (!validOutput) {
+      return structuredError(
+        "InternalError",
+        `tool result does not match output schema: ${formatAjvErrors(validatorPair.validateOutput.errors)}`
+      );
+    }
+  }
+
+  return result;
 }

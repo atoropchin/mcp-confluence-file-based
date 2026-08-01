@@ -6,6 +6,7 @@
     "lib": ["ES2022"],
     "types": ["node"],
     "strict": true,
+    "esModuleInterop": true,
     "verbatimModuleSyntax": true,
     "resolveJsonModule": true,
     "declaration": true,

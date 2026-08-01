@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:create_confluence_page:output",
+  "title": "Create Confluence Page Output",
+  "description": "Successful structuredContent returned after creating a page.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "parentPageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "spaceKey": {
+          "type": "string"
+        },
+        "spaceName": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "ancestors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ancestor"
+          }
+        },
+        "link": {
+          "type": "string",
+          "format": "uri"
+        }
+  },
+  "required": [
+        "pageId",
+        "parentPageId",
+        "title",
+        "type",
+        "status",
+        "spaceKey",
+        "spaceName",
+        "version",
+        "ancestors",
+        "link"
+  ],
+  "$defs": {
+    "ancestor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": ["pageId", "title"]
+    }
+  }
+}

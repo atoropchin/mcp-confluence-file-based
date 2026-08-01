@@ -30,11 +30,15 @@ function extractReadmeTools(readmeText) {
 }
 
 function readDescriptorTools(dir) {
-  const files = fs.readdirSync(dir).filter((name) => name.endsWith(".json")).sort();
-  return files.map((file) => {
-    const raw = fs.readFileSync(path.join(dir, file), "utf8");
+  const dirNames = fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  return dirNames.map((dirName) => {
+    const raw = fs.readFileSync(path.join(dir, dirName, "tool.json"), "utf8");
     const parsed = JSON.parse(raw);
-    assert.equal(typeof parsed.name, "string", `Descriptor ${file} must have string 'name'`);
+    assert.equal(typeof parsed.name, "string", `${dirName}/tool.json must have string 'name'`);
     return parsed.name;
   });
 }

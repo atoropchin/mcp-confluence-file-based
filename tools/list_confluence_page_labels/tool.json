@@ -1,0 +1,11 @@
+{
+  "name": "list_confluence_page_labels",
+  "title": "List Confluence Page Labels",
+  "description": "List all labels currently attached to an explicitly targeted Confluence page.",
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": true
+  }
+}

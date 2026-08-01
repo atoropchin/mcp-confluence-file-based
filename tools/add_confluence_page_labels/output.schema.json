@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:add_confluence_page_labels:output",
+  "title": "Add Confluence Page Labels Output",
+  "description": "Successful structuredContent returned after adding labels.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "requestedLabels": {
+          "$ref": "#/$defs/labelNames"
+        },
+        "addedLabels": {
+          "$ref": "#/$defs/labelNames"
+        },
+        "alreadyPresentLabels": {
+          "$ref": "#/$defs/labelNames"
+        },
+        "createdLabels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/label"
+          }
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/label"
+          }
+        }
+  },
+  "required": [
+        "pageId",
+        "requestedLabels",
+        "addedLabels",
+        "alreadyPresentLabels",
+        "createdLabels",
+        "labels"
+  ],
+  "$defs": {
+    "labelNames": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "label": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "labelId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "prefix": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["labelId", "name", "prefix"]
+    }
+  }
+}

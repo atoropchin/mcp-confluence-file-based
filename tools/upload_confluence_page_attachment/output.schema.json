@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:upload_confluence_page_attachment:output",
+  "title": "Upload Confluence Page Attachment Output",
+  "description": "Successful structuredContent containing uploaded attachment metadata and no binary data or download URL.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "attachment": {
+          "$ref": "#/$defs/attachment"
+        }
+  },
+  "required": ["pageId", "attachment"],
+  "$defs": {
+    "attachment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "attachmentId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mediaType": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fileSize": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "attachmentId",
+        "filename",
+        "mediaType",
+        "fileSize",
+        "version",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:create_confluence_page:input",
+  "title": "Create Confluence Page Input",
+  "description": "Arguments for creating a page from a local storage-XHTML file. parentPageId takes precedence when both parent references are provided.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "parentPageId": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "Numeric parent page ID. Takes precedence over parentPageUrl."
+    },
+    "parentPageUrl": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Supported same-origin Confluence parent page URL or path."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Title for the new page."
+    },
+    "bodyFile": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Absolute path to a UTF-8 file containing Confluence storage XHTML."
+    }
+  },
+  "required": ["title", "bodyFile"],
+  "anyOf": [
+    {
+      "required": ["parentPageId"]
+    },
+    {
+      "required": ["parentPageUrl"]
+    }
+  ]
+}

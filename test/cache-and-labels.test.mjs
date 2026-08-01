@@ -6,28 +6,126 @@ import path from "node:path";
 
 import {
   cleanupOldCacheFiles,
+  getAttachmentByteLimit,
   getBodyFileByteLimit,
   MCP_CACHE_FILE_PREFIX,
+  readBinaryFile,
   readBodyFromFile,
 } from "../dist/src/cache.js";
 import { normalizeLabelNames, computeLabelDiff } from "../dist/src/tools.js";
+import { ToolError } from "../dist/src/tool-error.js";
 
-test("readBodyFromFile rejects non-absolute path", () => {
-  assert.throws(() => readBodyFromFile("relative/path.xhtml", 0), /must be absolute/);
+test("readBodyFromFile rejects non-absolute path with InvalidParams", () => {
+  assert.throws(
+    () => readBodyFromFile("relative/path.xhtml", 0),
+    (err) => err instanceof ToolError && err.code === "InvalidParams" && /must be absolute/.test(err.message)
+  );
 });
 
-test("readBodyFromFile enforces max body file size", () => {
+test("readBodyFromFile reports a missing file as FileError", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-cache-missing-"));
+  const missing = path.join(dir, "missing.xhtml");
+  try {
+    assert.throws(
+      () => readBodyFromFile(missing, 0),
+      (err) => err instanceof ToolError && err.code === "FileError" && /cannot stat content file/.test(err.message)
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("readBodyFromFile enforces max body file size with InvalidParams", () => {
   const previous = process.env.CONFLUENCE_BODY_FILE_MAX_BYTES;
   process.env.CONFLUENCE_BODY_FILE_MAX_BYTES = "1024";
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-cache-test-"));
   const file = path.join(dir, "large.xhtml");
   fs.writeFileSync(file, "x".repeat(getBodyFileByteLimit() + 1), "utf8");
   try {
-    assert.throws(() => readBodyFromFile(file, getBodyFileByteLimit()), /too large/);
+    assert.throws(
+      () => readBodyFromFile(file, getBodyFileByteLimit()),
+      (err) => err instanceof ToolError && err.code === "InvalidParams" && /too large/.test(err.message)
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     if (previous === undefined) delete process.env.CONFLUENCE_BODY_FILE_MAX_BYTES;
     else process.env.CONFLUENCE_BODY_FILE_MAX_BYTES = previous;
+  }
+});
+
+test("readBinaryFile rejects a symlink with InvalidParams", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-cache-symlink-"));
+  const real = path.join(dir, "real.png");
+  const link = path.join(dir, "link.png");
+  fs.writeFileSync(real, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  fs.symlinkSync(real, link);
+  try {
+    assert.throws(
+      () => readBinaryFile(link, 0),
+      (err) => err instanceof ToolError && err.code === "InvalidParams" && /must not be a symlink/.test(err.message)
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("readBinaryFile enforces the byte limit with InvalidParams", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-cache-attachment-limit-"));
+  const file = path.join(dir, "large.bin");
+  fs.writeFileSync(file, Buffer.alloc(2048, 1));
+  try {
+    assert.throws(
+      () => readBinaryFile(file, 1024),
+      (err) => err instanceof ToolError && err.code === "InvalidParams" && /too large/.test(err.message)
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("readBinaryFile returns an exact Buffer without UTF-8 decoding or BOM stripping", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-cache-binary-"));
+  const file = path.join(dir, "image.png");
+  // PNG magic header, prefixed with UTF-8 BOM bytes: readBodyFromFile would strip a leading
+  // BOM from decoded text, but readBinaryFile must return the raw bytes untouched.
+  const bytes = Buffer.from([0xef, 0xbb, 0xbf, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  fs.writeFileSync(file, bytes);
+  try {
+    const result = readBinaryFile(file, 0);
+    assert.ok(Buffer.isBuffer(result));
+    assert.deepEqual(result, bytes);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("readBinaryFile reports a missing file as FileError", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-cache-attachment-missing-"));
+  const missing = path.join(dir, "missing.bin");
+  try {
+    assert.throws(
+      () => readBinaryFile(missing, 0),
+      (err) => err instanceof ToolError && err.code === "FileError" && /cannot stat attachment file/.test(err.message)
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("getAttachmentByteLimit defaults to 5 MiB when unset, zero, or invalid (D9)", () => {
+  const previous = process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES;
+  try {
+    delete process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES;
+    assert.equal(getAttachmentByteLimit(), 5_242_880);
+    process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES = "0";
+    assert.equal(getAttachmentByteLimit(), 5_242_880);
+    process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES = "not-a-number";
+    assert.equal(getAttachmentByteLimit(), 5_242_880);
+    process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES = "1024";
+    assert.equal(getAttachmentByteLimit(), 1024);
+  } finally {
+    if (previous === undefined) delete process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES;
+    else process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES = previous;
   }
 });
 

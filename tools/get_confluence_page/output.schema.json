@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:get_confluence_page:output",
+  "title": "Get Confluence Page Output",
+  "description": "Successful structuredContent containing page metadata and a local body file path.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "spaceKey": {
+          "type": "string"
+        },
+        "spaceName": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "versionMinorEdit": {
+          "type": "boolean"
+        },
+        "versionMessage": {
+          "type": "string"
+        },
+        "versionWhen": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdDate": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ancestors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ancestor"
+          }
+        },
+        "bodyFile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bodyBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bodySha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+  },
+  "required": [
+        "pageId",
+        "title",
+        "type",
+        "status",
+        "spaceKey",
+        "spaceName",
+        "version",
+        "versionMinorEdit",
+        "versionMessage",
+        "versionWhen",
+        "createdDate",
+        "ancestors",
+        "bodyFile",
+        "bodyBytes",
+        "bodySha256"
+  ],
+  "$defs": {
+    "ancestor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": ["pageId", "title"]
+    }
+  }
+}

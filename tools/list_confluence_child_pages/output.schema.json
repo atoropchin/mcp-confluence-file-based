@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:list_confluence_child_pages:output",
+  "title": "List Confluence Child Pages Output",
+  "description": "Successful structuredContent containing direct child page metadata.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+        "parentPageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "childCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/childPage"
+          }
+        }
+  },
+  "required": ["parentPageId", "childCount", "children"],
+  "$defs": {
+    "childPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "spaceKey": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "position": {
+          "type": "integer"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "required": [
+        "pageId",
+        "title",
+        "spaceKey",
+        "type",
+        "status",
+        "position",
+        "version",
+        "url"
+      ]
+    }
+  }
+}

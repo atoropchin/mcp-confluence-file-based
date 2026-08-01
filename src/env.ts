@@ -1,10 +1,10 @@
 import os from "node:os";
 import path from "node:path";
-import { DEFAULT_BODY_FILE_MAX_BYTES, parseBodyFileByteLimit } from "./cache.js";
+import { DEFAULT_BODY_FILE_MAX_BYTES, parseAttachmentByteLimit, parseBodyFileByteLimit } from "./cache.js";
 import type { RuntimeConfig } from "./types.js";
 
 const DEFAULT_CACHE_CLEANUP_INTERVAL_MS = 60_000;
-const DEFAULT_MAX_TOTAL_CHILD_PAGES = 5000;
+const DEFAULT_MAX_TOTAL_PAGES = 5000;
 
 export function firstNonEmpty(...parts: unknown[]): string {
   for (const p of parts) {
@@ -28,7 +28,6 @@ export function resolveCacheDir(): string {
 export function readRuntimeConfig(): RuntimeConfig {
   const baseUrl = firstNonEmpty(process.env.CONFLUENCE_BASE_URL).replace(/\/$/, "");
   const pat = firstNonEmpty(process.env.CONFLUENCE_PAT);
-  const defaultPageId = firstNonEmpty(process.env.CONFLUENCE_DEFAULT_PAGE_ID);
   const insecureTls = insecureTlsEnabled();
   const cacheDir = resolveCacheDir();
   const cleanupRaw = firstNonEmpty(process.env.CONFLUENCE_CACHE_CLEANUP_INTERVAL_MS);
@@ -37,20 +36,26 @@ export function readRuntimeConfig(): RuntimeConfig {
     ? cleanupParsed
     : DEFAULT_CACHE_CLEANUP_INTERVAL_MS;
   const bodyFileMaxBytes = parseBodyFileByteLimit(process.env.CONFLUENCE_BODY_FILE_MAX_BYTES);
-  const maxChildPagesRaw = firstNonEmpty(process.env.CONFLUENCE_MAX_TOTAL_CHILD_PAGES);
-  const maxChildPagesParsed = Number(maxChildPagesRaw);
-  const maxTotalChildPages = Number.isFinite(maxChildPagesParsed) && maxChildPagesParsed >= 1
-    ? Math.floor(maxChildPagesParsed)
-    : DEFAULT_MAX_TOTAL_CHILD_PAGES;
+  // CONFLUENCE_MAX_TOTAL_PAGES takes priority; CONFLUENCE_MAX_TOTAL_CHILD_PAGES is a
+  // backward-compatible alias for the same general pagination hard cap (D9).
+  const maxTotalPagesRaw = firstNonEmpty(
+    process.env.CONFLUENCE_MAX_TOTAL_PAGES,
+    process.env.CONFLUENCE_MAX_TOTAL_CHILD_PAGES
+  );
+  const maxTotalPagesParsed = Number(maxTotalPagesRaw);
+  const maxTotalPages = Number.isFinite(maxTotalPagesParsed) && maxTotalPagesParsed >= 1
+    ? Math.floor(maxTotalPagesParsed)
+    : DEFAULT_MAX_TOTAL_PAGES;
+  const attachmentMaxBytes = parseAttachmentByteLimit(process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES);
 
   return {
     baseUrl,
     pat,
-    defaultPageId,
     insecureTls,
     cacheDir,
     cacheCleanupIntervalMs,
     bodyFileMaxBytes: Math.max(0, bodyFileMaxBytes || DEFAULT_BODY_FILE_MAX_BYTES),
-    maxTotalChildPages,
+    maxTotalPages,
+    attachmentMaxBytes,
   };
 }

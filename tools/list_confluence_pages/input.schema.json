@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:list_confluence_pages:input",
+  "title": "List Confluence Pages Input",
+  "description": "Structured allowlist filters for listing Confluence content without raw CQL.",
+  "$comment": "The server additionally validates modifiedFrom < modifiedTo and createdFrom < createdTo whenever both values in a pair are present.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "spaceKey": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Mandatory Confluence space key."
+    },
+    "modifiedFrom": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Inclusive lower bound for current last-modified time."
+    },
+    "modifiedTo": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Exclusive upper bound for current last-modified time."
+    },
+    "createdFrom": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Inclusive lower bound for creation time."
+    },
+    "createdTo": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Exclusive upper bound for creation time."
+    },
+    "titleContains": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Case-insensitive title fragment."
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Single exact label."
+    },
+    "parentId": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "Numeric direct-parent ID. Mutually exclusive with ancestorId."
+    },
+    "ancestorId": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "Numeric any-depth ancestor ID. Mutually exclusive with parentId."
+    },
+    "type": {
+      "type": "string",
+      "enum": ["page", "blogpost"],
+      "default": "page",
+      "description": "Confluence content type."
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 250,
+      "default": 50,
+      "description": "Confluence REST page size per request."
+    }
+  },
+  "required": ["spaceKey"],
+  "allOf": [
+    {
+      "anyOf": [
+        {
+          "required": ["modifiedFrom"]
+        },
+        {
+          "required": ["modifiedTo"]
+        },
+        {
+          "required": ["createdFrom"]
+        },
+        {
+          "required": ["createdTo"]
+        },
+        {
+          "required": ["titleContains"]
+        },
+        {
+          "required": ["label"]
+        },
+        {
+          "required": ["parentId"]
+        },
+        {
+          "required": ["ancestorId"]
+        }
+      ]
+    },
+    {
+      "not": {
+        "required": ["parentId", "ancestorId"]
+      }
+    }
+  ]
+}

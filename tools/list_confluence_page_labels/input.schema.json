@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:list_confluence_page_labels:input",
+  "title": "List Confluence Page Labels Input",
+  "description": "Required page reference arguments for listing labels. pageId takes precedence over pageUrl.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "pageId": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "Numeric page ID. Takes precedence over pageUrl."
+    },
+    "pageUrl": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Supported same-origin Confluence page URL or path."
+    }
+  },
+  "anyOf": [
+    {
+      "required": ["pageId"]
+    },
+    {
+      "required": ["pageUrl"]
+    }
+  ]
+}

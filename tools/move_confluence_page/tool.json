@@ -1,0 +1,11 @@
+{
+  "name": "move_confluence_page",
+  "title": "Move Confluence Page",
+  "description": "Move an explicitly targeted Confluence page under an explicitly targeted new parent after verifying expectedVersion, without changing the page body. Moving keeps the same page and therefore keeps its attachments.",
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": true
+  }
+}

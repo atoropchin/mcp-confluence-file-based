@@ -22,7 +22,8 @@ npm test
 
 - Runtime source of truth is TypeScript under `src/*.ts`.
 - `dist/` is a build artifact and is intentionally not committed.
-- Keep tool descriptors (`tools/*.json`) aligned with runtime handlers.
+- Keep tool descriptors (`tools/<name>/tool.json`, `input.schema.json`, `output.schema.json`) aligned with runtime handlers.
+- Tools return JSON-only `structuredContent`; do not reintroduce text-formatted responses.
 - Preserve write safety guarantees (`expectedVersion`, path safety, and body-file flow).
 
 ## Pull Requests

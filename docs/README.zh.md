@@ -12,9 +12,34 @@
 
 1. MCP 客户端调用工具，例如使用 `pageId` 或 `pageUrl` 调用 `get_confluence_page`。
 2. 服务器从 Confluence REST API 获取页面数据。
-3. 对于读取操作，storage XHTML 会保存到本地缓存（`CONFLUENCE_CACHE_DIR` 或系统临时目录），响应只返回元数据和 `BodyFile`。
+3. 对于读取操作，storage XHTML 会保存到本地缓存（`CONFLUENCE_CACHE_DIR` 或系统临时目录），响应的 `structuredContent` 只返回元数据和 `bodyFile` 路径。
 4. LLM 读取并编辑本地文件中的 XHTML，而不是处理内联正文。
-5. 对于写入操作，客户端使用文件路径（`newContentFile` / `bodyStorageFile`）调用 `update_confluence_page` 或 `create_confluence_page`。
+5. 对于写入操作，客户端使用本地 `bodyFile` 路径调用 `update_confluence_page` 或 `create_confluence_page`（`update_confluence_page` 还需要 `expectedVersion`）。
+
+每次工具调用只返回 JSON。成功时，`structuredContent` 是匹配该工具 `outputSchema` 的扁平对象，`content` 数组始终为空。失败时，工具结果的 `isError` 为 `true`，`structuredContent` 形如 `{ "error": { "code", "message" } }`，其中 `code` 取值为 `InvalidParams`、`VersionMismatch`、`FileError`、`UpstreamError` 或 `InternalError` 之一。
+
+### 端到端示例
+
+```text
+1) get_confluence_page(pageId="123")
+   -> structuredContent: {
+        "pageId": "123",
+        "version": 17,
+        "bodyFile": "/.../mcpcfb-get-123-v17-....xhtml",
+        "bodySha256": "..."
+      }
+
+2) 在本地编辑该 XHTML 文件（保持 storage XHTML/宏有效）
+
+3) update_confluence_page(
+     pageId="123",
+     bodyFile="/.../mcpcfb-get-123-v17-....xhtml",
+     expectedVersion=17
+   )
+   -> structuredContent: { "pageId": "123", "currentVersion": 17, "version": 18, ... }
+```
+
+如果 Confluence 的版本在此期间发生变化，更新会被拒绝并返回 `VersionMismatch` 错误；请重新读取页面并重新应用修改。
 
 ## 为什么将 storage XHTML 放在文件中
 
@@ -25,14 +50,17 @@
 
 | 工具 | 描述 |
 | --- | --- |
-| `get_confluence_page` | 获取页面并将正文保存到缓存文件。 |
+| `add_confluence_page_labels` | 以幂等方式为页面添加标签。 |
+| `create_confluence_page` | 从本地 storage XHTML 文件 `bodyFile` 创建页面。 |
+| `get_confluence_page` | 获取页面并将其正文保存到本地文件 `bodyFile`。 |
 | `list_confluence_child_pages` | 列出直接子页面。 |
-| `create_confluence_page` | 从 storage XHTML 文件创建页面。 |
-| `update_confluence_page` | 从 storage XHTML 文件更新页面，并进行严格版本检查。 |
-| `move_confluence_page` | 将页面移动到新的父页面下，并进行严格版本检查。 |
+| `list_confluence_page_attachments` | 列出页面附件的元数据（最多 100 条，不含二进制数据或下载链接）。 |
 | `list_confluence_page_labels` | 列出页面标签。 |
-| `add_confluence_page_labels` | 以幂等方式添加标签。 |
-| `remove_confluence_page_labels` | 以幂等方式移除标签。 |
+| `list_confluence_pages` | 通过结构化的允许列表过滤条件（space、日期、标题、标签、parent/ancestor）列出页面，CQL 由服务器生成。 |
+| `move_confluence_page` | 将页面移动到新的父页面下，并进行严格版本检查。 |
+| `remove_confluence_page_labels` | 以幂等方式移除页面标签。 |
+| `update_confluence_page` | 从本地文件 `bodyFile` 更新页面，并进行严格版本检查。 |
+| `upload_confluence_page_attachment` | 上传本地文件作为页面附件，创建新附件或为已存在的文件名生成新版本。 |
 
 ## 运行时配置 (ENV)
 
@@ -40,12 +68,13 @@
 | --- | --- | --- |
 | `CONFLUENCE_BASE_URL` | 是 | 基础 URL，例如 `https://confluence.example.com`。 |
 | `CONFLUENCE_PAT` | 是 | Confluence Personal Access Token。 |
-| `CONFLUENCE_DEFAULT_PAGE_ID` | 否 | 当请求未包含 `pageId` 或 `pageUrl` 时使用的备用页面 ID。 |
 | `CONFLUENCE_INSECURE_TLS` | 否 | 仅在受信任的自签名 TLS 环境中设置为 `yes`、`true` 或 `1`。其他任何值（或未设置）都会按 `false` 处理（启动时会记录一次警告）。 |
 | `CONFLUENCE_CACHE_DIR` | 否 | 缓存 storage XHTML 文件的绝对路径。 |
 | `CONFLUENCE_CACHE_CLEANUP_INTERVAL_MS` | 否 | 缓存清理间隔，单位为毫秒。默认值为 `60000`。 |
 | `CONFLUENCE_BODY_FILE_MAX_BYTES` | 否 | 读写对称的 body 文件大小限制（字节）。默认值 `0` 表示无 hard cap（operator opt-in）。 |
-| `CONFLUENCE_MAX_TOTAL_CHILD_PAGES` | 否 | `list_confluence_child_pages` 返回的子页面总量硬上限。默认值 `5000`。 |
+| `CONFLUENCE_MAX_TOTAL_PAGES` | 否 | 分页列表工具（`list_confluence_child_pages`、`list_confluence_pages`）返回结果总量的硬上限。默认值 `5000`。 |
+| `CONFLUENCE_MAX_TOTAL_CHILD_PAGES` | 否 | `CONFLUENCE_MAX_TOTAL_PAGES` 的弃用别名。若两者同时设置，以 `CONFLUENCE_MAX_TOTAL_PAGES` 为准。 |
+| `CONFLUENCE_ATTACHMENT_MAX_BYTES` | 否 | `upload_confluence_page_attachment` 接受的最大文件大小（字节）。默认值 `5242880`（5 MiB）。 |
 
 ## 客户端配置
 
@@ -61,7 +90,6 @@
       "env": {
         "CONFLUENCE_BASE_URL": "https://confluence.example.com",
         "CONFLUENCE_PAT": "YOUR_PAT",
-        "CONFLUENCE_DEFAULT_PAGE_ID": "123456789",
         "CONFLUENCE_INSECURE_TLS": "false",
         "CONFLUENCE_CACHE_DIR": "/tmp/mcp-confluence-cache",
         "CONFLUENCE_CACHE_CLEANUP_INTERVAL_MS": "60000"

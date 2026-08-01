@@ -1,16 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseExpectedVersion, buildVersionMismatchError } from "../dist/src/version-policy.js";
+import { ToolError } from "../dist/src/tool-error.js";
 
 test("parseExpectedVersion accepts positive integer", () => {
   assert.equal(parseExpectedVersion(7), 7);
   assert.equal(parseExpectedVersion("3"), 3);
 });
 
-test("parseExpectedVersion rejects invalid values", () => {
-  assert.throws(() => parseExpectedVersion(undefined), /expectedVersion is required/);
-  assert.throws(() => parseExpectedVersion(0), /expectedVersion is required/);
-  assert.throws(() => parseExpectedVersion("abc"), /expectedVersion is required/);
+test("parseExpectedVersion rejects invalid values with an InvalidParams ToolError", () => {
+  for (const value of [undefined, 0, "abc"]) {
+    assert.throws(
+      () => parseExpectedVersion(value),
+      (err) => err instanceof ToolError && err.code === "InvalidParams" && /expectedVersion is required/.test(err.message)
+    );
+  }
 });
 
 test("buildVersionMismatchError includes expected and actual values", () => {

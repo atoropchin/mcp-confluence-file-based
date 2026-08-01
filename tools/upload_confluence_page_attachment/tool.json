@@ -1,0 +1,11 @@
+{
+  "name": "upload_confluence_page_attachment",
+  "title": "Upload Confluence Page Attachment",
+  "description": "Upload one local file to an explicitly targeted Confluence page and return attachment metadata without inline binary data or a download URL.",
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true
+  }
+}

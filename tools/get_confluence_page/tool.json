@@ -1,0 +1,11 @@
+{
+  "name": "get_confluence_page",
+  "title": "Get Confluence Page",
+  "description": "Fetch an explicitly targeted Confluence page, save its storage XHTML to a local bodyFile, and return page metadata without inline body content. The response never includes inline body content, so the chat context is not flooded with large XML; read bodyFile with your file tools. Do NOT split the file by byte or character length - you will cut XML tags and break the document. Search with Grep and extract whole blocks such as <tr>...</tr>, <table>...</table>, or <ac:structured-macro>...</ac:structured-macro>.",
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": true
+  }
+}

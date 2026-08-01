@@ -1,11 +1,17 @@
-import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { readBodyFromFile } from "../cache.js";
 import { createPage, fetchPageJsonById, formatFetchError } from "../confluence-api.js";
-import { errorContent, textContent } from "../responses.js";
+import { structuredError, structuredSuccess } from "../responses.js";
 import { resolvePageIdFromCustomArgs } from "../page-ref.js";
+import { buildPageUiUrl } from "../links.js";
 import { firstNonEmpty } from "../env.js";
+import { ToolError } from "../tool-error.js";
 import type { ToolContext } from "../app-types.js";
 import type { ToolResult } from "../types.js";
+
+interface RestAncestor {
+  id?: unknown;
+  title?: unknown;
+}
 
 interface ParentPageInfo {
   space?: { key?: string };
@@ -14,6 +20,11 @@ interface ParentPageInfo {
 interface CreatedPageInfo {
   id: string;
   title: string;
+  type?: string;
+  status?: string;
+  space?: { key?: string; name?: string };
+  version?: { number?: number };
+  ancestors?: RestAncestor[];
   _links?: { webui?: string };
 }
 
@@ -23,45 +34,34 @@ export async function handleCreateConfluencePage(
 ): Promise<ToolResult> {
   const { cfg, resolveDeps } = ctx;
   const title = firstNonEmpty(args?.title);
-  if (!title) throw new McpError(ErrorCode.InvalidParams, "title is required");
+  if (!title) throw new ToolError("InvalidParams", "title is required");
 
-  const bodyStorageFile = firstNonEmpty(args?.bodyStorageFile);
-  if (!bodyStorageFile) {
-    throw new McpError(
-      ErrorCode.InvalidParams,
-      "bodyStorageFile is required (absolute path to a file with storage XHTML body; write `<p></p>` to a file if you need an empty page)"
+  const bodyFile = firstNonEmpty(args?.bodyFile);
+  if (!bodyFile) {
+    throw new ToolError(
+      "InvalidParams",
+      "bodyFile is required (absolute path to a file with storage XHTML body; write `<p></p>` to a file if you need an empty page)"
     );
   }
 
-  let bodyStorage: string;
-  try {
-    bodyStorage = readBodyFromFile(bodyStorageFile, cfg.bodyFileMaxBytes);
-  } catch (e) {
-    if (e instanceof McpError) throw e;
-    return errorContent(`Failed to read bodyStorageFile: ${formatFetchError(e).message}`);
-  }
+  const bodyStorage = readBodyFromFile(bodyFile, cfg.bodyFileMaxBytes);
 
   try {
-    const parentResolved = await resolvePageIdFromCustomArgs(
+    const { resolvedId: parentId } = await resolvePageIdFromCustomArgs(
       args,
       cfg.baseUrl,
       cfg.pat,
       cfg.insecureTls,
-      cfg.defaultPageId,
       "parentPageUrl",
       "parentPageId",
-      false,
       resolveDeps
     );
-    if (parentResolved.earlyReturn?.isError) return parentResolved.earlyReturn;
-    const parentId = parentResolved.resolvedId;
-    if (!parentId) throw new McpError(ErrorCode.InvalidParams, "parentPageId is required (or provide parentPageUrl)");
 
     const parentPageResult = await fetchPageJsonById(cfg.baseUrl, parentId, cfg.pat, cfg.insecureTls);
     const parentJson = parentPageResult.json as ParentPageInfo | null;
     const spaceKey = parentJson?.space?.key;
     if (parentPageResult.status !== 200 || !spaceKey) {
-      return errorContent(`Failed to fetch parent page state: HTTP ${parentPageResult.status}\n\n${parentPageResult.text}`);
+      return structuredError("UpstreamError", `Failed to fetch parent page state: HTTP ${parentPageResult.status}\n\n${parentPageResult.text}`);
     }
 
     const createResult = await createPage(cfg.baseUrl, cfg.pat, cfg.insecureTls, {
@@ -71,17 +71,30 @@ export async function handleCreateConfluencePage(
       bodyStorage,
     });
     if ((createResult.status !== 200 && createResult.status !== 201) || !createResult.json) {
-      return errorContent(`Failed to create page: HTTP ${createResult.status}\n\n${createResult.text}`);
+      return structuredError("UpstreamError", `Failed to create page: HTTP ${createResult.status}\n\n${createResult.text}`);
     }
 
     const created = createResult.json as CreatedPageInfo;
-    const createdId = created.id;
-    const webui = created._links?.webui || `/pages/viewpage.action?pageId=${createdId}`;
-    return textContent(
-      `Successfully created page.\nTitle: ${created.title}\nPageId: ${createdId}\nLink: ${cfg.baseUrl}${webui}`
-    );
+    const createdId = String(created.id);
+    const link = buildPageUiUrl(cfg.baseUrl, String(created._links?.webui ?? ""), createdId);
+    const ancestors = Array.isArray(created.ancestors)
+      ? created.ancestors.map((ancestor) => ({ pageId: String(ancestor?.id ?? ""), title: String(ancestor?.title ?? "") }))
+      : [];
+
+    return structuredSuccess({
+      pageId: createdId,
+      parentPageId: String(parentId),
+      title: String(created.title ?? title),
+      type: String(created.type ?? ""),
+      status: String(created.status ?? ""),
+      spaceKey: String(created.space?.key ?? spaceKey),
+      spaceName: String(created.space?.name ?? ""),
+      version: Number(created.version?.number ?? 1),
+      ancestors,
+      link,
+    });
   } catch (e) {
-    if (e instanceof McpError) throw e;
-    return errorContent(`Create error: ${formatFetchError(e).message}`);
+    if (e instanceof ToolError) throw e;
+    return structuredError("UpstreamError", `Create error: ${formatFetchError(e).message}`);
   }
 }

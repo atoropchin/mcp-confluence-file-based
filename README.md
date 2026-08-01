@@ -16,26 +16,34 @@ The approach is especially useful for Confluence Data Center / On-Premise and co
 
 1. MCP client calls a tool, for example `get_confluence_page`, with `pageId` or `pageUrl`.
 2. The server fetches page data from Confluence REST API.
-3. For read operations, storage XHTML is saved into local cache (`CONFLUENCE_CACHE_DIR` or system temp), and the response returns metadata plus `BodyFile`.
+3. For read operations, storage XHTML is saved into local cache (`CONFLUENCE_CACHE_DIR` or system temp), and the response `structuredContent` returns metadata plus a `bodyFile` path.
 4. LLM reads and edits XHTML in local files instead of inline payloads.
-5. For writes, the client calls `update_confluence_page` or `create_confluence_page` with file paths (`newContentFile` / `bodyStorageFile`).
+5. For writes, the client calls `update_confluence_page` or `create_confluence_page` with a local `bodyFile` path (`update_confluence_page` also requires `expectedVersion`).
+
+Every tool call returns JSON only. On success, `structuredContent` is a flat object matching the tool's `outputSchema`, and the MCP `content` array is always empty. On failure, the tool result has `isError: true` and `structuredContent` is `{ "error": { "code", "message" } }`, where `code` is one of `InvalidParams`, `VersionMismatch`, `FileError`, `UpstreamError`, or `InternalError`.
 
 ### End-to-End Example
 
 ```text
-1) get_confluence_page(pageId=123)
-   -> returns BodyFile=/.../mcpcfb-get-123-v17-....xhtml, Version=17
+1) get_confluence_page(pageId="123")
+   -> structuredContent: {
+        "pageId": "123",
+        "version": 17,
+        "bodyFile": "/.../mcpcfb-get-123-v17-....xhtml",
+        "bodySha256": "..."
+      }
 
 2) Edit that XHTML file locally (preserve valid storage XHTML/macros)
 
 3) update_confluence_page(
-     pageId=123,
-     newContentFile=/.../mcpcfb-get-123-v17-....xhtml,
+     pageId="123",
+     bodyFile="/.../mcpcfb-get-123-v17-....xhtml",
      expectedVersion=17
    )
+   -> structuredContent: { "pageId": "123", "currentVersion": 17, "version": 18, ... }
 ```
 
-If Confluence version changed in the meantime, the update is rejected; re-read the page and re-apply changes.
+If Confluence version changed in the meantime, the update is rejected with a `VersionMismatch` error; re-read the page and re-apply changes.
 
 ## Why Storage XHTML in a File
 
@@ -46,14 +54,17 @@ If Confluence version changed in the meantime, the update is rejected; re-read t
 
 | Tool | Description |
 | --- | --- |
-| `get_confluence_page` | Fetch page and store body in cache file. |
+| `add_confluence_page_labels` | Add labels to a page idempotently. |
+| `create_confluence_page` | Create a page from a local storage XHTML `bodyFile`. |
+| `get_confluence_page` | Fetch a page and store its body in a local `bodyFile`. |
 | `list_confluence_child_pages` | List direct child pages. |
-| `create_confluence_page` | Create a page from storage XHTML file. |
-| `update_confluence_page` | Update page from storage XHTML file with strict version check. |
-| `move_confluence_page` | Move page under a new parent with strict version check. |
+| `list_confluence_page_attachments` | List attachment metadata for a page (up to 100, no binary or download URLs). |
 | `list_confluence_page_labels` | List labels on a page. |
-| `add_confluence_page_labels` | Add labels idempotently. |
-| `remove_confluence_page_labels` | Remove labels idempotently. |
+| `list_confluence_pages` | List pages via structured allowlist filters (space, dates, title, label, parent/ancestor) with server-built CQL. |
+| `move_confluence_page` | Move a page under a new parent with strict version check. |
+| `remove_confluence_page_labels` | Remove labels from a page idempotently. |
+| `update_confluence_page` | Update a page from a local `bodyFile` with strict version check. |
+| `upload_confluence_page_attachment` | Upload a local file as a page attachment, creating it or a new version of an existing filename. |
 
 ## Runtime Configuration (ENV)
 
@@ -61,12 +72,13 @@ If Confluence version changed in the meantime, the update is rejected; re-read t
 | --- | --- | --- |
 | `CONFLUENCE_BASE_URL` | Yes | Base URL, for example `https://confluence.example.com`. |
 | `CONFLUENCE_PAT` | Yes | Confluence Personal Access Token. |
-| `CONFLUENCE_DEFAULT_PAGE_ID` | No | Fallback page ID when a request does not include `pageId` or `pageUrl`. |
 | `CONFLUENCE_INSECURE_TLS` | No | Set to `yes`, `true`, or `1` only in trusted self-signed TLS environments. Any other value (or unset) is treated as `false`. The server logs a one-time startup warning when enabled. |
 | `CONFLUENCE_CACHE_DIR` | No | Absolute path for cached storage XHTML files. |
 | `CONFLUENCE_CACHE_CLEANUP_INTERVAL_MS` | No | Cache cleanup interval in milliseconds. Defaults to `60000`. |
 | `CONFLUENCE_BODY_FILE_MAX_BYTES` | No | Symmetric read/write body-file limit in bytes. Default `0` means no hard cap (operator opt-in). |
-| `CONFLUENCE_MAX_TOTAL_CHILD_PAGES` | No | Hard cap for total child pages returned by `list_confluence_child_pages`. Defaults to `5000`. |
+| `CONFLUENCE_MAX_TOTAL_PAGES` | No | Hard cap for total results returned by paginated list tools (`list_confluence_child_pages`, `list_confluence_pages`). Defaults to `5000`. |
+| `CONFLUENCE_MAX_TOTAL_CHILD_PAGES` | No | Deprecated alias for `CONFLUENCE_MAX_TOTAL_PAGES`. If both are set, `CONFLUENCE_MAX_TOTAL_PAGES` takes precedence. |
+| `CONFLUENCE_ATTACHMENT_MAX_BYTES` | No | Maximum file size in bytes accepted by `upload_confluence_page_attachment`. Defaults to `5242880` (5 MiB). |
 
 ## Client Setup
 
@@ -82,7 +94,6 @@ If Confluence version changed in the meantime, the update is rejected; re-read t
       "env": {
         "CONFLUENCE_BASE_URL": "https://confluence.example.com",
         "CONFLUENCE_PAT": "YOUR_PAT",
-        "CONFLUENCE_DEFAULT_PAGE_ID": "123456789",
         "CONFLUENCE_INSECURE_TLS": "false",
         "CONFLUENCE_CACHE_DIR": "/tmp/mcp-confluence-cache",
         "CONFLUENCE_CACHE_CLEANUP_INTERVAL_MS": "60000"

@@ -9,6 +9,7 @@ import { fetchPageJsonByDisplay } from "./confluence-api.js";
 import { readRuntimeConfig } from "./env.js";
 import { handleToolCall } from "./handlers/dispatch.js";
 import { loadToolDescriptors } from "./tools.js";
+import { compileToolValidators } from "./validation.js";
 import type { RuntimeConfig } from "./types.js";
 import type { ToolContext } from "./app-types.js";
 
@@ -71,6 +72,7 @@ export function createApp(cfg = readRuntimeConfig()): AppInstance {
   cleanupOldCacheFiles(cfg.cacheDir);
 
   const toolDescriptors = loadToolDescriptors(TOOLS_DIR);
+  const validators = compileToolValidators(toolDescriptors);
   const server = new Server(
     { name: "mcp-confluence-file-based", version: readServerVersion() },
     { capabilities: { tools: {} } }
@@ -82,6 +84,7 @@ export function createApp(cfg = readRuntimeConfig()): AppInstance {
     resolveDeps: {
       fetchPageJsonByDisplay,
     },
+    validators,
   };
 
   if (cfg.insecureTls) {

@@ -1,0 +1,11 @@
+{
+  "name": "create_confluence_page",
+  "title": "Create Confluence Page",
+  "description": "Create a Confluence page under an explicitly targeted parent using storage XHTML read from a local bodyFile. Write `<p></p>` to bodyFile if you need to create an empty page.",
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": true
+  }
+}

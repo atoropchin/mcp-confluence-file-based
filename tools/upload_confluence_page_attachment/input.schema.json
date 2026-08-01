@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:upload_confluence_page_attachment:input",
+  "title": "Upload Confluence Page Attachment Input",
+  "description": "Arguments for uploading one local file. A destination page reference is required; pageId takes precedence over pageUrl.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "pageId": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "Numeric destination page ID. Takes precedence over pageUrl."
+    },
+    "pageUrl": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Supported same-origin Confluence page URL or path."
+    },
+    "filePath": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Absolute path to the local file to upload."
+    }
+  },
+  "required": ["filePath"],
+  "anyOf": [
+    {
+      "required": ["pageId"]
+    },
+    {
+      "required": ["pageUrl"]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "add_confluence_page_labels",
+  "title": "Add Confluence Page Labels",
+  "description": "Idempotently add one or more global labels to an explicitly targeted Confluence page. Labels that are already present are left unchanged.",
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": true
+  }
+}
