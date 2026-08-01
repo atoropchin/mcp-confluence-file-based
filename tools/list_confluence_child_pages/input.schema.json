@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:list_confluence_child_pages:input",
+  "title": "List Confluence Child Pages Input",
+  "description": "Arguments for listing direct child pages. A page reference is required; pageId takes precedence over pageUrl.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "pageId": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "Numeric parent page ID. Takes precedence over pageUrl."
+    },
+    "pageUrl": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Supported same-origin Confluence parent page URL or path."
+    },
+    "pageSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 250,
+      "default": 50,
+      "description": "Confluence REST pagination batch size per request. This is not a cap on the total number of results; the overall result cap is controlled by server configuration (CONFLUENCE_MAX_TOTAL_PAGES)."
+    }
+  },
+  "anyOf": [
+    {
+      "required": ["pageId"]
+    },
+    {
+      "required": ["pageUrl"]
+    }
+  ]
+}

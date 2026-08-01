@@ -1,81 +1,149 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
-import { sha256Hex, writeBodyToCache } from "./cache.js";
 import { firstNonEmpty } from "./env.js";
 
-interface DescriptorRecord {
-  name?: unknown;
-  title?: unknown;
-  description?: unknown;
-  arguments?: unknown;
-  annotations?: unknown;
-  outputSchema?: unknown;
-}
+const SCHEMA_VERSION_SEGMENT = "v2.0.0";
+const REQUIRED_ANNOTATION_KEYS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] as const;
+const REQUIRED_TOOL_FILES = ["tool.json", "input.schema.json", "output.schema.json"] as const;
 
 export interface ToolDescriptor {
   name: string;
+  title: string;
   description: string;
+  annotations: Record<string, boolean>;
   inputSchema: Record<string, unknown>;
-  title?: string;
-  annotations?: Record<string, unknown>;
-  outputSchema?: Record<string, unknown>;
+  outputSchema: Record<string, unknown>;
 }
 
-function normalizeObjectSchema(schema: unknown): Record<string, unknown> {
-  if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
-    return { type: "object", properties: {} };
+interface ToolJsonRecord {
+  name?: unknown;
+  title?: unknown;
+  description?: unknown;
+  annotations?: unknown;
+}
+
+function fail(message: string): never {
+  throw new McpError(ErrorCode.InternalError, message);
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function readJsonFile(fullPath: string, label: string): unknown {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(fullPath, "utf8");
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return fail(`Cannot read ${label}: ${msg}`);
   }
-  return schema as Record<string, unknown>;
-}
-
-export function formatPageToolText(cacheDir: string, bodyFileMaxBytes: number, data: Record<string, unknown>): string {
-  const body =
-    data.body && typeof data.body === "object" && (data.body as { storage?: { value?: string } }).storage?.value
-      ? String((data.body as { storage?: { value?: string } }).storage?.value ?? "")
-      : "";
-  const pageId = firstNonEmpty((data as { id?: unknown }).id);
-  const version =
-    data.version && typeof data.version === "object"
-      ? firstNonEmpty((data.version as { number?: unknown }).number)
-      : "";
-  const bytes = Buffer.byteLength(body, "utf8");
-  const filePath = writeBodyToCache(cacheDir, bodyFileMaxBytes, "get", pageId, Number(version || 0), body);
-  return [
-    `Title: ${firstNonEmpty((data as { title?: unknown }).title)}`,
-    `Space: ${
-      data.space && typeof data.space === "object" ? firstNonEmpty((data.space as { key?: unknown }).key) : ""
-    }`,
-    `PageId: ${pageId}`,
-    `Version: ${version}`,
-    `BodyFile: ${filePath}`,
-    `BodyBytes: ${bytes}`,
-    `BodySha256: ${sha256Hex(body)}`,
-    "",
-    "--- Content saved to file (storage XHTML) ---",
-    "Read the file with your file tools. Do NOT split the file by byte/character length -",
-    "you will cut XML tags and break the document. Search with Grep and extract whole",
-    "blocks: <tr>...</tr>, <table>...</table>, <ac:structured-macro>...</ac:structured-macro>.",
-    `To update this page call update_confluence_page with newContentFile and expectedVersion=${version}.`,
-    "If page version at update time differs from expectedVersion, the tool will refuse the write.",
-  ].join("\n");
-}
-
-export function formatChildPagesList(baseUrl: string, parentId: string, pages: Array<Record<string, unknown>>): string {
-  const lines = [`Parent pageId: ${parentId}`, `Child count: ${pages.length}`, ""];
-  for (const p of pages) {
-    const id = firstNonEmpty(p.id);
-    const title = firstNonEmpty(p.title);
-    const space = p.space && typeof p.space === "object" ? firstNonEmpty((p.space as { key?: unknown }).key) : "";
-    const webui = p._links && typeof p._links === "object" && firstNonEmpty((p._links as { webui?: unknown }).webui)
-      ? `${baseUrl}${firstNonEmpty((p._links as { webui?: unknown }).webui)}`
-      : `${baseUrl}/pages/viewpage.action?pageId=${id}`;
-    lines.push(`- ${title} (id=${id}, space=${space})`);
-    lines.push(`  ${webui}`);
+  if (raw.charCodeAt(0) === 0xfeff) raw = raw.slice(1);
+  try {
+    return JSON.parse(raw);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return fail(`Invalid JSON in ${label}: ${msg}`);
   }
-  return lines.join("\n");
 }
 
+function assertSchemaId(
+  schema: Record<string, unknown>,
+  toolName: string,
+  kind: "input" | "output",
+  label: string
+): void {
+  const expected = `urn:mcp-confluence-file-based:schema:${SCHEMA_VERSION_SEGMENT}:tools:${toolName}:${kind}`;
+  if (schema.$id !== expected) {
+    fail(`${label} has an invalid "$id": expected ${JSON.stringify(expected)}, got ${JSON.stringify(schema.$id)}`);
+  }
+}
+
+function assertAnnotations(annotations: unknown, label: string): Record<string, boolean> {
+  if (!isPlainObject(annotations)) {
+    return fail(`${label} is missing an "annotations" object`);
+  }
+  const keys = Object.keys(annotations).sort();
+  const expectedKeys = [...REQUIRED_ANNOTATION_KEYS].sort();
+  if (keys.length !== expectedKeys.length || keys.some((key, i) => key !== expectedKeys[i])) {
+    fail(`${label} "annotations" must contain exactly the keys: ${REQUIRED_ANNOTATION_KEYS.join(", ")}`);
+  }
+  const result: Record<string, boolean> = {};
+  for (const key of REQUIRED_ANNOTATION_KEYS) {
+    const value = annotations[key];
+    if (typeof value !== "boolean") {
+      fail(`${label} "annotations.${key}" must be a boolean`);
+    }
+    result[key] = value;
+  }
+  return result;
+}
+
+export function loadToolDescriptors(toolsDir: string): ToolDescriptor[] {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(toolsDir, { withFileTypes: true });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return fail(`Cannot read tools directory: ${msg}`);
+  }
+
+  const dirNames = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+
+  const tools: ToolDescriptor[] = [];
+  const seen = new Set<string>();
+
+  for (const dirName of dirNames) {
+    const toolDir = path.join(toolsDir, dirName);
+
+    for (const fileName of REQUIRED_TOOL_FILES) {
+      if (!fs.existsSync(path.join(toolDir, fileName))) {
+        fail(`Tool directory "${dirName}" is missing required file: ${fileName}`);
+      }
+    }
+
+    const toolJsonLabel = `${dirName}/tool.json`;
+    const toolJson = readJsonFile(path.join(toolDir, "tool.json"), toolJsonLabel);
+    if (!isPlainObject(toolJson)) fail(`${toolJsonLabel} must contain a JSON object`);
+    const parsed = toolJson as ToolJsonRecord;
+
+    const name = firstNonEmpty(parsed.name);
+    const title = firstNonEmpty(parsed.title);
+    const description = firstNonEmpty(parsed.description);
+    if (!name) fail(`${toolJsonLabel} is missing a non-empty "name"`);
+    if (!title) fail(`${toolJsonLabel} is missing a non-empty "title"`);
+    if (!description) fail(`${toolJsonLabel} is missing a non-empty "description"`);
+    if (name !== dirName) fail(`${toolJsonLabel} "name" (${JSON.stringify(name)}) must match its folder name`);
+    if (seen.has(name)) fail(`Duplicate tool name in descriptors: ${name}`);
+    seen.add(name);
+
+    const annotations = assertAnnotations(parsed.annotations, toolJsonLabel);
+
+    const inputSchemaLabel = `${dirName}/input.schema.json`;
+    const inputSchema = readJsonFile(path.join(toolDir, "input.schema.json"), inputSchemaLabel);
+    if (!isPlainObject(inputSchema)) fail(`${inputSchemaLabel} must contain a JSON object`);
+    assertSchemaId(inputSchema, name, "input", inputSchemaLabel);
+
+    const outputSchemaLabel = `${dirName}/output.schema.json`;
+    const outputSchema = readJsonFile(path.join(toolDir, "output.schema.json"), outputSchemaLabel);
+    if (!isPlainObject(outputSchema)) fail(`${outputSchemaLabel} must contain a JSON object`);
+    assertSchemaId(outputSchema, name, "output", outputSchemaLabel);
+
+    tools.push({ name, title, description, annotations, inputSchema, outputSchema });
+  }
+
+  return tools;
+}
+
+/**
+ * Normalizes the `labels` tool argument into a clean list of names: accepts either an array or a
+ * single scalar (a lone string is wrapped, not rejected), trims each entry, drops blanks, and
+ * deduplicates while preserving first-occurrence order.
+ */
 export function normalizeLabelNames(input: unknown): string[] {
   const raw = Array.isArray(input) ? input : [input];
   const unique = new Set<string>();
@@ -87,6 +155,12 @@ export function normalizeLabelNames(input: unknown): string[] {
   return [...unique];
 }
 
+/**
+ * Splits requested labels into `action` (what will actually be sent to Confluence) and `skipped`
+ * (already in the desired state). The split inverts with `mode`: for "add", labels the page
+ * already has are skipped; for "remove", labels the page does not have are skipped. This is what
+ * makes both label tools idempotent - repeating a call performs no upstream writes.
+ */
 export function computeLabelDiff(
   existingLabelNames: string[],
   requestedLabels: string[],
@@ -103,75 +177,4 @@ export function computeLabelDiff(
     action: requestedLabels.filter((label) => existing.has(label)),
     skipped: requestedLabels.filter((label) => !existing.has(label)),
   };
-}
-
-export function formatPageLabelsList(baseUrl: string, pageId: string, labels: Array<Record<string, unknown>>): string {
-  const lines = [`PageId: ${pageId}`, `Label count: ${labels.length}`, `Page link: ${baseUrl}/pages/viewpage.action?pageId=${pageId}`, ""];
-  if (labels.length === 0) {
-    lines.push("(no labels)");
-    return lines.join("\n");
-  }
-  for (const label of labels) {
-    const prefix = firstNonEmpty(label.prefix) || "global";
-    const name = firstNonEmpty(label.name);
-    lines.push(`- ${name} (prefix=${prefix})`);
-  }
-  return lines.join("\n");
-}
-
-export function loadToolDescriptors(toolsDir: string): ToolDescriptor[] {
-  let names: string[] = [];
-  try {
-    names = fs.readdirSync(toolsDir).filter((name) => name.endsWith(".json")).sort();
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    throw new McpError(ErrorCode.InternalError, `Cannot read tools directory: ${msg}`);
-  }
-
-  const tools: ToolDescriptor[] = [];
-  const seen = new Set<string>();
-  for (const fileName of names) {
-    const fullPath = path.join(toolsDir, fileName);
-    let raw = "";
-    try {
-      raw = fs.readFileSync(fullPath, "utf8");
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      throw new McpError(ErrorCode.InternalError, `Cannot read tool descriptor ${fileName}: ${msg}`);
-    }
-    if (raw.charCodeAt(0) === 0xfeff) raw = raw.slice(1);
-
-    let parsed: DescriptorRecord;
-    try {
-      parsed = JSON.parse(raw) as DescriptorRecord;
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      throw new McpError(ErrorCode.InternalError, `Invalid JSON in ${fileName}: ${msg}`);
-    }
-
-    const name = firstNonEmpty(parsed?.name);
-    const title = firstNonEmpty(parsed?.title);
-    const description = firstNonEmpty(parsed?.description);
-    const inputSchema = normalizeObjectSchema(parsed?.arguments);
-
-    if (!name) {
-      throw new McpError(ErrorCode.InternalError, `Tool descriptor ${fileName} is missing "name"`);
-    }
-    if (seen.has(name)) {
-      throw new McpError(ErrorCode.InternalError, `Duplicate tool name in descriptors: ${name}`);
-    }
-    seen.add(name);
-
-    const tool: ToolDescriptor = { name, description, inputSchema };
-    if (title) tool.title = title;
-    if (parsed.annotations && typeof parsed.annotations === "object" && !Array.isArray(parsed.annotations)) {
-      tool.annotations = parsed.annotations as Record<string, unknown>;
-    }
-    if (parsed.outputSchema && typeof parsed.outputSchema === "object" && !Array.isArray(parsed.outputSchema)) {
-      tool.outputSchema = parsed.outputSchema as Record<string, unknown>;
-    }
-    tools.push(tool);
-  }
-
-  return tools;
 }

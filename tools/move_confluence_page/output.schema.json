@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:move_confluence_page:output",
+  "title": "Move Confluence Page Output",
+  "description": "Successful structuredContent returned after moving a page.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the moved page; the canonical identifier to pass to other page-target tools."
+        },
+        "newParentPageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the page's new parent."
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the page. Omitted if Confluence did not return it."
+        },
+        "type": {
+          "type": "string",
+          "description": "Content type of the item, e.g. \"page\". Omitted if Confluence did not return it."
+        },
+        "status": {
+          "type": "string",
+          "description": "Content status reported by Confluence, e.g. \"current\". Omitted if Confluence did not return it."
+        },
+        "currentVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Version number the page was at immediately before this move (the expectedVersion you supplied)."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 2,
+          "description": "New version number of the page after this move. Pass this value as expectedVersion to the next update_confluence_page or move_confluence_page call."
+        },
+        "ancestors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ancestor"
+          },
+          "description": "Breadcrumb chain of parent pages from the space root down to (but excluding) this page, reflecting its new location. Omitted if Confluence did not return ancestor data."
+        },
+        "link": {
+          "type": "string",
+          "format": "uri",
+          "description": "Absolute Confluence UI URL for the page, for the user to open in a browser."
+        }
+  },
+  "required": [
+        "pageId",
+        "newParentPageId",
+        "currentVersion",
+        "version",
+        "link"
+  ],
+  "$defs": {
+    "ancestor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the ancestor page."
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the ancestor page. Omitted if Confluence did not return it."
+        }
+      },
+      "required": ["pageId"]
+    }
+  }
+}

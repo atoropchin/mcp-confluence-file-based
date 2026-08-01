@@ -1,0 +1,11 @@
+{
+  "name": "list_confluence_page_attachments",
+  "title": "List Confluence Page Attachments",
+  "description": "List metadata for up to 100 attachments on an explicitly targeted Confluence page without returning binary data or download URLs.",
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": true
+  }
+}

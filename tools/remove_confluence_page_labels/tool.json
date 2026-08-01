@@ -1,0 +1,11 @@
+{
+  "name": "remove_confluence_page_labels",
+  "title": "Remove Confluence Page Labels",
+  "description": "Idempotently remove one or more labels from an explicitly targeted Confluence page. Labels that are already absent are left unchanged.",
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": true
+  }
+}

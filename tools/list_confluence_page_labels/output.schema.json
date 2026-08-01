@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:list_confluence_page_labels:output",
+  "title": "List Confluence Page Labels Output",
+  "description": "Successful structuredContent containing the current page labels.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the page whose labels were listed (the resolved input target)."
+        },
+        "labelCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of labels in the labels array (items Confluence returned without a usable name are omitted from both the array and this count)."
+        },
+        "pageLink": {
+          "type": "string",
+          "format": "uri",
+          "description": "Absolute Confluence UI URL for the page, for the user to open in a browser."
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/label"
+          },
+          "description": "Current labels on the page, in the order returned by Confluence. Items missing a usable name are omitted since labels are addressed by name."
+        }
+  },
+  "required": ["pageId", "labelCount", "pageLink", "labels"],
+  "$defs": {
+    "label": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "labelId": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Confluence numeric ID of the label. Omitted if Confluence did not return it; labels are addressed by name, not by this id."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Label name; the identifier used to add, remove, and match this label."
+        },
+        "prefix": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Label namespace reported by Confluence, e.g. \"global\", \"my\", \"team\". Omitted if Confluence did not return it."
+        }
+      },
+      "required": ["name"]
+    }
+  }
+}

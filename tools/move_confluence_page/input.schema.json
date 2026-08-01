@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:move_confluence_page:input",
+  "title": "Move Confluence Page Input",
+  "description": "Arguments for moving a page with optimistic version checking. IDs take precedence over their corresponding URLs.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "pageId": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "Numeric page ID to move. Takes precedence over pageUrl."
+    },
+    "pageUrl": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Supported same-origin URL or path of the page to move."
+    },
+    "newParentPageId": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "Numeric destination parent ID. Takes precedence over newParentPageUrl."
+    },
+    "newParentPageUrl": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Supported same-origin URL or path of the destination parent."
+    },
+    "expectedVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Version that must still be current before the move."
+    }
+  },
+  "required": ["expectedVersion"],
+  "allOf": [
+    {
+      "anyOf": [
+        {
+          "required": ["pageId"]
+        },
+        {
+          "required": ["pageUrl"]
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "required": ["newParentPageId"]
+        },
+        {
+          "required": ["newParentPageUrl"]
+        }
+      ]
+    }
+  ]
+}

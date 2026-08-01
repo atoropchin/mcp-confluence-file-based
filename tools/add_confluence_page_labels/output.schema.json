@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:add_confluence_page_labels:output",
+  "title": "Add Confluence Page Labels Output",
+  "description": "Successful structuredContent returned after adding labels.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the page the labels were added to (the resolved input target)."
+        },
+        "requestedLabels": {
+          "$ref": "#/$defs/labelNames",
+          "description": "Label names requested for addition, normalized (trimmed, deduplicated) from the input."
+        },
+        "addedLabels": {
+          "$ref": "#/$defs/labelNames",
+          "description": "Requested label names that were not already on the page and were newly added by this call."
+        },
+        "alreadyPresentLabels": {
+          "$ref": "#/$defs/labelNames",
+          "description": "Requested label names that were already on the page before this call, skipped as a no-op."
+        },
+        "createdLabels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/label"
+          },
+          "description": "Labels Confluence reported as created by this call. Empty if no new labels needed to be added."
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/label"
+          },
+          "description": "Full set of labels on the page after this call."
+        }
+  },
+  "required": [
+        "pageId",
+        "requestedLabels",
+        "addedLabels",
+        "alreadyPresentLabels",
+        "createdLabels",
+        "labels"
+  ],
+  "$defs": {
+    "labelNames": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "label": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "labelId": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Confluence numeric ID of the label. Omitted if Confluence did not return it; labels are addressed by name, not by this id."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Label name; the identifier used to add, remove, and match this label."
+        },
+        "prefix": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Label namespace reported by Confluence, e.g. \"global\", \"my\", \"team\". Omitted if Confluence did not return it."
+        }
+      },
+      "required": ["name"]
+    }
+  }
+}

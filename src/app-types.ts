@@ -1,4 +1,5 @@
 import type { RuntimeConfig, ToolResult } from "./types.js";
+import type { ToolValidators } from "./validation.js";
 
 export interface ResolveDeps {
   fetchPageJsonByDisplay: (
@@ -13,6 +14,7 @@ export interface ResolveDeps {
 export interface ToolContext {
   cfg: RuntimeConfig;
   resolveDeps: ResolveDeps;
+  validators: ToolValidators;
 }
 
 export type ToolHandler = (ctx: ToolContext, args: Record<string, unknown> | undefined) => Promise<ToolResult>;

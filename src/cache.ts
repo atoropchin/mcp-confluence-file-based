@@ -1,13 +1,13 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import { ToolError } from "./tool-error.js";
 
 export const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 export const MCP_CACHE_FILE_PREFIX = "mcpcfb-";
 export const DEFAULT_BODY_FILE_MAX_BYTES = 0;
+export const DEFAULT_ATTACHMENT_MAX_BYTES = 5_242_880;
 const CACHE_DIR_MODE = 0o700;
-let cleanupInProgress: Promise<void> | null = null;
 
 function randomToken(): string {
   return crypto.randomBytes(4).toString("hex");
@@ -21,18 +21,29 @@ export function parseBodyFileByteLimit(raw: unknown): number {
   return Math.floor(parsed);
 }
 
-export function getBodyFileByteLimit(): number {
-  const raw = process.env.CONFLUENCE_BODY_FILE_MAX_BYTES;
-  if (!raw) return DEFAULT_BODY_FILE_MAX_BYTES;
-  return parseBodyFileByteLimit(raw);
+/** Unlike body-file limits, "no limit" is not supported for attachment uploads: 0 or invalid values fall back to the default. */
+export function parseAttachmentByteLimit(raw: unknown): number {
+  const s = String(raw ?? "").trim();
+  if (!s) return DEFAULT_ATTACHMENT_MAX_BYTES;
+  const parsed = Number(s);
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_ATTACHMENT_MAX_BYTES;
+  return Math.floor(parsed);
 }
 
 export function ensureCacheDir(cacheDir: string): void {
   try {
-    fs.mkdirSync(cacheDir, { recursive: true, mode: CACHE_DIR_MODE });
-    fs.chmodSync(cacheDir, CACHE_DIR_MODE);
+    // mkdirSync's `mode` option is masked by umask, so an explicit chmod is needed to guarantee
+    // 0700. But we must only chmod a directory we actually created: mkdirSync returns the path
+    // of the first directory it created (or undefined if cacheDir already existed), so a defined
+    // return value is our signal that we own it. Chmod-ing a pre-existing, operator-owned
+    // directory (e.g. a shared 0755 dir) would silently break other consumers of that path.
+    const created = fs.mkdirSync(cacheDir, { recursive: true, mode: CACHE_DIR_MODE });
+    if (created !== undefined) {
+      fs.chmodSync(cacheDir, CACHE_DIR_MODE);
+    }
   } catch {
-    // ignore
+    // Best-effort: chmod can fail on filesystems without POSIX permissions, and a truly
+    // unusable directory surfaces as a FileError on the first cache write anyway.
   }
 }
 
@@ -53,41 +64,14 @@ export function cleanupOldCacheFiles(cacheDir: string, ttlMs = CACHE_TTL_MS): vo
         const st = fs.statSync(full);
         if (now - st.mtimeMs > ttlMs) fs.unlinkSync(full);
       } catch {
-        // ignore single-file errors
+        // A file can disappear between readdir and stat/unlink (concurrent cleanup or manual
+        // deletion); one inaccessible file must not stop the sweep over the rest.
       }
     }
   } catch {
-    // ignore
+    // Cleanup is best-effort housekeeping: an unreadable cache directory must never fail the
+    // tool call that happened to trigger it; stale files are retried on the next sweep.
   }
-}
-
-export async function cleanupOldCacheFilesAsync(cacheDir: string, ttlMs = CACHE_TTL_MS): Promise<void> {
-  if (cleanupInProgress) return cleanupInProgress;
-  cleanupInProgress = (async () => {
-    try {
-      ensureCacheDir(cacheDir);
-      const now = Date.now();
-      const entries = await fs.promises.readdir(cacheDir, { withFileTypes: true });
-      for (const ent of entries) {
-        if (!ent.isFile()) continue;
-        if (!isManagedCacheFileName(ent.name)) continue;
-        const full = path.join(cacheDir, ent.name);
-        try {
-          const st = await fs.promises.stat(full);
-          if (now - st.mtimeMs > ttlMs) {
-            await fs.promises.unlink(full);
-          }
-        } catch {
-          // ignore single-file errors
-        }
-      }
-    } catch {
-      // ignore
-    } finally {
-      cleanupInProgress = null;
-    }
-  })();
-  return cleanupInProgress;
 }
 
 export function writeBodyToCache(
@@ -101,10 +85,7 @@ export function writeBodyToCache(
   const limitBytes = Math.max(0, Math.floor(Number(maxBytes) || 0));
   const bodyBytes = Buffer.byteLength(body, "utf8");
   if (limitBytes > 0 && bodyBytes > limitBytes) {
-    throw new McpError(
-      ErrorCode.InvalidParams,
-      `content body is too large: ${bodyBytes} bytes (limit ${limitBytes})`
-    );
+    throw new ToolError("InvalidParams", `content body is too large: ${bodyBytes} bytes (limit ${limitBytes})`);
   }
 
   ensureCacheDir(cacheDir);
@@ -112,17 +93,40 @@ export function writeBodyToCache(
   const safeId = String(pageId || "x").replace(/[^0-9A-Za-z_-]/g, "_");
   const name = `${MCP_CACHE_FILE_PREFIX}${prefix}-${safeId}-v${version ?? 0}-${ts}-${randomToken()}.xhtml`;
   const full = path.join(cacheDir, name);
-  fs.writeFileSync(full, body, "utf8");
+  try {
+    // Explicit 0o600 mode: page bodies must stay readable only by the owning process, even if
+    // the cache directory's own permission hardening (see ensureCacheDir) is ever bypassed.
+    fs.writeFileSync(full, body, { encoding: "utf8", mode: 0o600 });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    throw new ToolError("FileError", `cannot write body cache file: ${msg}`);
+  }
   return full;
 }
 
-export function readBodyFromFile(absPath: string, maxBytes: number): string {
+interface LocalFileErrorMessages {
+  emptyPath: string;
+  notAbsolute: (rawPath: string) => string;
+  symlink: (rawPath: string) => string;
+  statFailed: (msg: string) => string;
+  notRegularFile: (resolvedPath: string) => string;
+  tooLarge: (size: number, limitBytes: number) => string;
+}
+
+/**
+ * Shared local-file access policy for `readBodyFromFile` and `readBinaryFile`: validates that
+ * `absPath` is a non-empty absolute path, rejects symlinks, resolves the real path, and enforces
+ * `maxBytes` (0 = no limit). Returns the resolved path so callers can perform their own
+ * (text vs. binary) read step. Error wording is fully parameterized via `messages` so each
+ * caller's existing FileError/InvalidParams texts are preserved verbatim.
+ */
+function resolveLocalFile(absPath: string, maxBytes: number, messages: LocalFileErrorMessages): string {
   const s = String(absPath ?? "").trim();
   if (!s) {
-    throw new McpError(ErrorCode.InvalidParams, "content file path must be a non-empty string");
+    throw new ToolError("InvalidParams", messages.emptyPath);
   }
   if (!path.isAbsolute(s)) {
-    throw new McpError(ErrorCode.InvalidParams, `content file path must be absolute: ${s}`);
+    throw new ToolError("InvalidParams", messages.notAbsolute(s));
   }
 
   let lst: fs.Stats;
@@ -130,10 +134,10 @@ export function readBodyFromFile(absPath: string, maxBytes: number): string {
     lst = fs.lstatSync(s);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    throw new McpError(ErrorCode.InvalidParams, `cannot stat content file: ${msg}`);
+    throw new ToolError("FileError", messages.statFailed(msg));
   }
   if (lst.isSymbolicLink()) {
-    throw new McpError(ErrorCode.InvalidParams, `content path must not be a symlink: ${s}`);
+    throw new ToolError("InvalidParams", messages.symlink(s));
   }
 
   let resolved = s;
@@ -148,23 +152,62 @@ export function readBodyFromFile(absPath: string, maxBytes: number): string {
     st = fs.statSync(resolved);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    throw new McpError(ErrorCode.InvalidParams, `cannot stat content file: ${msg}`);
+    throw new ToolError("FileError", messages.statFailed(msg));
   }
 
   if (!st.isFile()) {
-    throw new McpError(ErrorCode.InvalidParams, `content path is not a regular file: ${resolved}`);
+    throw new ToolError("InvalidParams", messages.notRegularFile(resolved));
   }
   const limitBytes = Math.max(0, Math.floor(Number(maxBytes) || 0));
   if (limitBytes > 0 && st.size > limitBytes) {
-    throw new McpError(
-      ErrorCode.InvalidParams,
-      `content file is too large: ${st.size} bytes (limit ${limitBytes})`
-    );
+    throw new ToolError("InvalidParams", messages.tooLarge(st.size, limitBytes));
   }
 
-  let content = fs.readFileSync(resolved, "utf8");
+  return resolved;
+}
+
+export function readBodyFromFile(absPath: string, maxBytes: number): string {
+  const resolved = resolveLocalFile(absPath, maxBytes, {
+    emptyPath: "content file path must be a non-empty string",
+    notAbsolute: (s) => `content file path must be absolute: ${s}`,
+    symlink: (s) => `content path must not be a symlink: ${s}`,
+    statFailed: (msg) => `cannot stat content file: ${msg}`,
+    notRegularFile: (resolvedPath) => `content path is not a regular file: ${resolvedPath}`,
+    tooLarge: (size, limitBytes) => `content file is too large: ${size} bytes (limit ${limitBytes})`,
+  });
+
+  let content: string;
+  try {
+    content = fs.readFileSync(resolved, "utf8");
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    throw new ToolError("FileError", `cannot read content file: ${msg}`);
+  }
   if (content.charCodeAt(0) === 0xfeff) content = content.slice(1);
   return content;
+}
+
+/**
+ * Binary counterpart to `readBodyFromFile`: same absolute-path/symlink/regular-file/size-limit
+ * policy, but returns a raw `Buffer` with no UTF-8 decoding or BOM stripping (attachment uploads
+ * are arbitrary binary data, not XHTML text).
+ */
+export function readBinaryFile(absPath: string, maxBytes: number): Buffer {
+  const resolved = resolveLocalFile(absPath, maxBytes, {
+    emptyPath: "attachment file path must be a non-empty string",
+    notAbsolute: (s) => `attachment file path must be absolute: ${s}`,
+    symlink: (s) => `attachment file path must not be a symlink: ${s}`,
+    statFailed: (msg) => `cannot stat attachment file: ${msg}`,
+    notRegularFile: (resolvedPath) => `attachment file path is not a regular file: ${resolvedPath}`,
+    tooLarge: (size, limitBytes) => `attachment file is too large: ${size} bytes (limit ${limitBytes})`,
+  });
+
+  try {
+    return fs.readFileSync(resolved);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    throw new ToolError("FileError", `cannot read attachment file: ${msg}`);
+  }
 }
 
 export function sha256Hex(s: string): string {

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { parseConfluencePageRef } from "../dist/src/page-ref.js";
-import { getBodyFileByteLimit } from "../dist/src/cache.js";
+import { parseBodyFileByteLimit } from "../dist/src/cache.js";
 
 test("TS dist page-ref parses /wiki URLs", () => {
   const parsed = parseConfluencePageRef(
@@ -16,7 +16,7 @@ test("TS dist cache body limit defaults to zero", () => {
   const prev = process.env.CONFLUENCE_BODY_FILE_MAX_BYTES;
   delete process.env.CONFLUENCE_BODY_FILE_MAX_BYTES;
   try {
-    assert.equal(getBodyFileByteLimit(), 0);
+    assert.equal(parseBodyFileByteLimit(process.env.CONFLUENCE_BODY_FILE_MAX_BYTES), 0);
   } finally {
     if (prev !== undefined) process.env.CONFLUENCE_BODY_FILE_MAX_BYTES = prev;
   }

@@ -1,0 +1,11 @@
+{
+  "name": "update_confluence_page",
+  "title": "Update Confluence Page",
+  "description": "Replace the storage XHTML of an explicitly targeted Confluence page from a local bodyFile after verifying expectedVersion. If Confluence reports a different version at update time, the write is refused and a version-mismatch error is returned; the caller must stop and ask the user how to proceed instead of retrying blindly.",
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true
+  }
+}

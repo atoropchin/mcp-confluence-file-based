@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:get_confluence_page:output",
+  "title": "Get Confluence Page Output",
+  "description": "Successful structuredContent containing page metadata and a local body file path.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the page; the canonical identifier to pass to other page-target tools."
+        },
+        "title": {
+          "type": "string",
+          "description": "Current display title of the page. Omitted if Confluence did not return it."
+        },
+        "type": {
+          "type": "string",
+          "description": "Content type of the item, e.g. \"page\" or \"blogpost\". Omitted if Confluence did not return it."
+        },
+        "status": {
+          "type": "string",
+          "description": "Content status reported by Confluence, e.g. \"current\", \"trashed\", \"draft\". Omitted if Confluence did not return it."
+        },
+        "spaceKey": {
+          "type": "string",
+          "description": "Key of the space that contains the page, e.g. \"DOC\"."
+        },
+        "spaceName": {
+          "type": "string",
+          "description": "Display name of the space that contains the page. Omitted if Confluence did not return it."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Current version number of the page. Pass this value as expectedVersion to update_confluence_page or move_confluence_page to avoid overwriting concurrent edits."
+        },
+        "versionMinorEdit": {
+          "type": "boolean",
+          "description": "Whether the current version was saved as a Confluence minor edit. Omitted if Confluence did not return it."
+        },
+        "versionMessage": {
+          "type": "string",
+          "description": "Version comment recorded with the current version, if any. Omitted if Confluence did not return it."
+        },
+        "versionWhen": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp (ISO 8601) when the current version was saved. Omitted if Confluence did not return it."
+        },
+        "createdDate": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp (ISO 8601) when the page was originally created. Omitted if Confluence did not return it."
+        },
+        "ancestors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ancestor"
+          },
+          "description": "Breadcrumb chain of parent pages from the space root down to (but excluding) this page. Omitted if Confluence did not return ancestor data."
+        },
+        "bodyFile": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Absolute local filesystem path to a cache file holding the page body as storage-format XHTML; read it with file tools to inspect or edit the content."
+        },
+        "bodyBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Size of bodyFile in bytes (UTF-8)."
+        },
+        "bodySha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 checksum (hex) of the bodyFile contents, for change detection."
+        }
+  },
+  "required": [
+        "pageId",
+        "spaceKey",
+        "version",
+        "bodyFile",
+        "bodyBytes",
+        "bodySha256"
+  ],
+  "$defs": {
+    "ancestor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the ancestor page."
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the ancestor page. Omitted if Confluence did not return it."
+        }
+      },
+      "required": ["pageId"]
+    }
+  }
+}

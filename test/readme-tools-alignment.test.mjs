@@ -16,7 +16,7 @@ const toolsDir = path.join(packageRoot, "tools");
 
 function extractReadmeTools(readmeText) {
   const sectionMatch = readmeText.match(
-    /## (?:Tools|Инструменты|Herramientas|工具)([\s\S]*?)(?:\n## |\n$)/
+    /## Tools([\s\S]*?)(?:\n## |\n$)/
   );
   assert.ok(sectionMatch, "README must contain tools section");
   const section = sectionMatch[1];
@@ -30,24 +30,30 @@ function extractReadmeTools(readmeText) {
 }
 
 function readDescriptorTools(dir) {
-  const files = fs.readdirSync(dir).filter((name) => name.endsWith(".json")).sort();
-  return files.map((file) => {
-    const raw = fs.readFileSync(path.join(dir, file), "utf8");
+  const dirNames = fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  return dirNames.map((dirName) => {
+    const raw = fs.readFileSync(path.join(dir, dirName, "tool.json"), "utf8");
     const parsed = JSON.parse(raw);
-    assert.equal(typeof parsed.name, "string", `Descriptor ${file} must have string 'name'`);
+    assert.equal(typeof parsed.name, "string", `${dirName}/tool.json must have string 'name'`);
     return parsed.name;
   });
 }
 
+// Sections must exist in every README translation in this order. All four
+// READMEs share the same structure: intro, Example Workflow, Tools, Quick
+// Start (with ENV / npx / local-run subsections), Security, Documentation.
 const sectionOrderMatchers = [
-  /##\s+(Main Workflow|Основной сценарий работы|Flujo principal|主要工作流)/,
-  /##\s+(Why Storage XHTML in a File|Почему storage XHTML хранится в файле|Por qué storage XHTML en un archivo|为什么将 storage XHTML 放在文件中)/,
-  /##\s+(Tools|Инструменты|Herramientas|工具)/,
-  /##\s+(Runtime Configuration \(ENV\)|Конфигурация(?:\s+в\s+времени\s+выполнения)?(?:\s*\(ENV\))?|Configuración en tiempo de ejecución \(ENV\)|运行时配置 \(ENV\))/,
-  /##\s+(Client Setup|Подключение к клиентам|Configuración del cliente|客户端配置)/,
-  /###\s+(npx \(recommended\)|npx \(рекомендуется\)|Использование через npx \(рекомендуется\)|npx \(recomendado\)|npx（推荐）)/,
+  /##\s+(Example Workflow|Пример работы|Flujo de ejemplo|示例工作流)/,
+  // Protocol-level section headings (Tools, Runtime Configuration) stay English in all translations.
+  /##\s+Tools/,
+  /##\s+(Quick Start|Быстрый старт|Inicio rápido|快速开始)/,
+  /###\s+Runtime Configuration \(ENV\)/,
+  /###\s+(npx \(recommended\)|npx \(рекомендуется\)|npx \(recomendado\)|npx（推荐）)/,
   /###\s+(Local run from sources|Локальный запуск из исходников|Ejecución local desde fuentes|从源码本地运行)/,
-  /##\s+(Architecture|Архитектура|Arquitectura|架构)/,
   /##\s+(Security Considerations|Безопасность|Consideraciones de seguridad|安全注意事项)/,
   /##\s+(Documentation|Документация|Documentación|文档)/,
 ];

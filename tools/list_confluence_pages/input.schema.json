@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:list_confluence_pages:input",
+  "title": "List Confluence Pages Input",
+  "description": "Structured allowlist filters for listing Confluence content without raw CQL.",
+  "$comment": "The server additionally validates modifiedFrom < modifiedTo and createdFrom < createdTo whenever both values in a pair are present.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "spaceKey": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Mandatory Confluence space key."
+    },
+    "modifiedFrom": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Inclusive lower bound for current last-modified time. Applied at minute precision (seconds truncated): the bound is converted to UTC and sent as a timezone-less CQL literal, which Confluence interprets in the Confluence account's timezone - when that timezone is not UTC the effective bound shifts by its UTC offset."
+    },
+    "modifiedTo": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Exclusive upper bound for current last-modified time. Applied at minute precision (seconds truncated): the bound is converted to UTC and sent as a timezone-less CQL literal, which Confluence interprets in the Confluence account's timezone - when that timezone is not UTC the effective bound shifts by its UTC offset."
+    },
+    "createdFrom": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Inclusive lower bound for creation time. Applied at minute precision (seconds truncated): the bound is converted to UTC and sent as a timezone-less CQL literal, which Confluence interprets in the Confluence account's timezone - when that timezone is not UTC the effective bound shifts by its UTC offset."
+    },
+    "createdTo": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Exclusive upper bound for creation time. Applied at minute precision (seconds truncated): the bound is converted to UTC and sent as a timezone-less CQL literal, which Confluence interprets in the Confluence account's timezone - when that timezone is not UTC the effective bound shifts by its UTC offset."
+    },
+    "titleContains": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Case-insensitive title fragment."
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Single exact label."
+    },
+    "parentId": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "Numeric direct-parent ID. Mutually exclusive with ancestorId."
+    },
+    "ancestorId": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "Numeric any-depth ancestor ID. Mutually exclusive with parentId."
+    },
+    "type": {
+      "type": "string",
+      "enum": ["page", "blogpost"],
+      "default": "page",
+      "description": "Confluence content type."
+    },
+    "pageSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 250,
+      "default": 50,
+      "description": "Confluence REST pagination batch size per request. This is not a cap on the total number of results; the overall result cap is controlled by server configuration (CONFLUENCE_MAX_TOTAL_PAGES)."
+    }
+  },
+  "required": ["spaceKey"],
+  "allOf": [
+    {
+      "anyOf": [
+        {
+          "required": ["modifiedFrom"]
+        },
+        {
+          "required": ["modifiedTo"]
+        },
+        {
+          "required": ["createdFrom"]
+        },
+        {
+          "required": ["createdTo"]
+        },
+        {
+          "required": ["titleContains"]
+        },
+        {
+          "required": ["label"]
+        },
+        {
+          "required": ["parentId"]
+        },
+        {
+          "required": ["ancestorId"]
+        }
+      ]
+    },
+    {
+      "not": {
+        "required": ["parentId", "ancestorId"]
+      }
+    }
+  ]
+}

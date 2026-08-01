@@ -1,12 +1,13 @@
 export interface RuntimeConfig {
   baseUrl: string;
   pat: string;
-  defaultPageId: string;
   insecureTls: boolean;
+  textContentCompat: boolean;
   cacheDir: string;
   cacheCleanupIntervalMs: number;
   bodyFileMaxBytes: number;
-  maxTotalChildPages: number;
+  maxTotalPages: number;
+  attachmentMaxBytes: number;
 }
 
 export interface ToolTextContent {
@@ -17,6 +18,7 @@ export interface ToolTextContent {
 export interface ToolSuccessResult {
   content: ToolTextContent[];
   isError?: false;
+  structuredContent: Record<string, unknown>;
 }
 
 export interface ToolErrorResult {
@@ -25,9 +27,3 @@ export interface ToolErrorResult {
 }
 
 export type ToolResult = ToolSuccessResult | ToolErrorResult;
-
-export interface ErrorEnvelope {
-  code?: string;
-  message: string;
-  details?: unknown;
-}

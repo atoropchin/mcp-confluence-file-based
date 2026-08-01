@@ -1,0 +1,11 @@
+{
+  "name": "list_confluence_child_pages",
+  "title": "List Confluence Child Pages",
+  "description": "List direct child pages of an explicitly targeted Confluence page with server-managed pagination and no inline body content.",
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": true
+  }
+}

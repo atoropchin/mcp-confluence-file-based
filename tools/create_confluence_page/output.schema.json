@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:create_confluence_page:output",
+  "title": "Create Confluence Page Output",
+  "description": "Successful structuredContent returned after creating a page.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the newly created page; the canonical identifier to pass to other page-target tools."
+        },
+        "parentPageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the parent page the new page was created under."
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the created page."
+        },
+        "type": {
+          "type": "string",
+          "description": "Content type of the created item, e.g. \"page\". Omitted if Confluence did not return it."
+        },
+        "status": {
+          "type": "string",
+          "description": "Content status reported by Confluence, e.g. \"current\". Omitted if Confluence did not return it."
+        },
+        "spaceKey": {
+          "type": "string",
+          "description": "Key of the space the page was created in, e.g. \"DOC\"."
+        },
+        "spaceName": {
+          "type": "string",
+          "description": "Display name of the space the page was created in. Omitted if Confluence did not return it."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Version number of the created page (1 for a brand-new page). Pass this value as expectedVersion to update_confluence_page or move_confluence_page."
+        },
+        "ancestors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ancestor"
+          },
+          "description": "Breadcrumb chain of parent pages from the space root down to (but excluding) the created page. Omitted if Confluence did not return ancestor data."
+        },
+        "link": {
+          "type": "string",
+          "format": "uri",
+          "description": "Absolute Confluence UI URL for the created page, for the user to open in a browser."
+        }
+  },
+  "required": [
+        "pageId",
+        "parentPageId",
+        "title",
+        "spaceKey",
+        "version",
+        "link"
+  ],
+  "$defs": {
+    "ancestor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the ancestor page."
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the ancestor page. Omitted if Confluence did not return it."
+        }
+      },
+      "required": ["pageId"]
+    }
+  }
+}

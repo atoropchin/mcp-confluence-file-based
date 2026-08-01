@@ -1,48 +1,12 @@
+import type { ToolErrorCode } from "./tool-error.js";
 import type { ToolErrorResult, ToolSuccessResult } from "./types.js";
 
-export function errorContent(text: string): ToolErrorResult {
-  return { content: [{ type: "text", text }], isError: true };
+/** Successful tool result: content is always empty, structuredContent is a flat object matching outputSchema. */
+export function structuredSuccess(payload: Record<string, unknown>): ToolSuccessResult {
+  return { content: [], structuredContent: payload };
 }
 
-export function textContent(text: string): ToolSuccessResult {
-  return { content: [{ type: "text", text }] };
-}
-
-export interface StructuredSuccessEnvelope<T> {
-  ok: true;
-  result: T;
-}
-
-export interface StructuredErrorEnvelope {
-  ok: false;
-  error: {
-    message: string;
-    code?: string;
-    details?: unknown;
-  };
-}
-
-export function successWithStructuredContent<T>(text: string, result: T): ToolSuccessResult & {
-  structuredContent: StructuredSuccessEnvelope<T>;
-} {
-  return {
-    ...textContent(text),
-    structuredContent: {
-      ok: true,
-      result,
-    },
-  };
-}
-
-export function errorWithStructuredContent(
-  text: string,
-  error: { message: string; code?: string; details?: unknown }
-): ToolErrorResult & { structuredContent: StructuredErrorEnvelope } {
-  return {
-    ...errorContent(text),
-    structuredContent: {
-      ok: false,
-      error,
-    },
-  };
+/** Error tool result: isError is set, the unified error contract is serialized into a single text block. */
+export function errorResult(code: ToolErrorCode, message: string): ToolErrorResult {
+  return { content: [{ type: "text", text: JSON.stringify({ error: { code, message } }) }], isError: true };
 }

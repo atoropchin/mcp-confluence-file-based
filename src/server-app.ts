@@ -9,6 +9,7 @@ import { fetchPageJsonByDisplay } from "./confluence-api.js";
 import { readRuntimeConfig } from "./env.js";
 import { handleToolCall } from "./handlers/dispatch.js";
 import { loadToolDescriptors } from "./tools.js";
+import { compileToolValidators } from "./validation.js";
 import type { RuntimeConfig } from "./types.js";
 import type { ToolContext } from "./app-types.js";
 
@@ -29,12 +30,32 @@ function firstExistingPath(kind: string, paths: string[]): string {
   );
 }
 
-const TOOLS_DIR = firstExistingPath("tools directory", TOOLS_DIR_CANDIDATES);
-const PACKAGE_JSON_PATH = firstExistingPath("package.json", PACKAGE_JSON_CANDIDATES);
+// Resolved lazily (on first use, inside createApp()) rather than at module load time,
+// so that merely importing this module can never throw. Only actually building/starting
+// the app can fail if the tools directory or package.json are genuinely missing.
+let toolsDirCache: string | undefined;
+function getToolsDir(): string {
+  if (toolsDirCache === undefined) {
+    toolsDirCache = firstExistingPath("tools directory", TOOLS_DIR_CANDIDATES);
+  }
+  return toolsDirCache;
+}
+
+let packageJsonPathCache: string | undefined;
+function getPackageJsonPath(): string {
+  if (packageJsonPathCache === undefined) {
+    packageJsonPathCache = firstExistingPath("package.json", PACKAGE_JSON_CANDIDATES);
+  }
+  return packageJsonPathCache;
+}
 
 function readServerVersion(): string {
+  // Path resolution (and its McpError on failure) stays outside the try/catch below,
+  // which is only meant to tolerate an unreadable/malformed package.json, not to mask
+  // a genuinely missing one.
+  const packageJsonPath = getPackageJsonPath();
   try {
-    const raw = fs.readFileSync(PACKAGE_JSON_PATH, "utf8");
+    const raw = fs.readFileSync(packageJsonPath, "utf8");
     const json = JSON.parse(raw) as { version?: string };
     return typeof json.version === "string" && json.version ? json.version : "0.0.0";
   } catch {
@@ -70,7 +91,8 @@ export function createApp(cfg = readRuntimeConfig()): AppInstance {
   ensureCacheDir(cfg.cacheDir);
   cleanupOldCacheFiles(cfg.cacheDir);
 
-  const toolDescriptors = loadToolDescriptors(TOOLS_DIR);
+  const toolDescriptors = loadToolDescriptors(getToolsDir());
+  const validators = compileToolValidators(toolDescriptors);
   const server = new Server(
     { name: "mcp-confluence-file-based", version: readServerVersion() },
     { capabilities: { tools: {} } }
@@ -82,10 +104,10 @@ export function createApp(cfg = readRuntimeConfig()): AppInstance {
     resolveDeps: {
       fetchPageJsonByDisplay,
     },
+    validators,
   };
 
   if (cfg.insecureTls) {
-    // eslint-disable-next-line no-console
     console.error("[WARN] CONFLUENCE_INSECURE_TLS is enabled; use only in trusted private environments.");
   }
 
@@ -113,7 +135,6 @@ export function createApp(cfg = readRuntimeConfig()): AppInstance {
     start: async () => {
       const transport = new StdioServerTransport();
       await server.connect(transport);
-      // eslint-disable-next-line no-console
       console.error("Confluence MCP Server running on stdio");
     },
     stop: async () => {

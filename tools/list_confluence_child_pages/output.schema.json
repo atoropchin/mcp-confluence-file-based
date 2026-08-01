@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:list_confluence_child_pages:output",
+  "title": "List Confluence Child Pages Output",
+  "description": "Successful structuredContent containing direct child page metadata.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+        "parentPageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the parent page whose direct children were listed (the resolved input target)."
+        },
+        "childCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of children in the children array (items Confluence returned without a usable id are omitted from both the array and this count)."
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/childPage"
+          },
+          "description": "Direct child pages of the parent, in the order returned by Confluence. Items missing a REST id are omitted since they would not be addressable by other tools."
+        }
+  },
+  "required": ["parentPageId", "childCount", "children"],
+  "$defs": {
+    "childPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the child page; the canonical identifier to pass to other page-target tools."
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the child page. Omitted if Confluence did not return it."
+        },
+        "spaceKey": {
+          "type": "string",
+          "description": "Key of the space that contains the child page. Omitted if Confluence did not return it."
+        },
+        "type": {
+          "type": "string",
+          "description": "Content type of the item, e.g. \"page\". Omitted if Confluence did not return it."
+        },
+        "status": {
+          "type": "string",
+          "description": "Content status reported by Confluence, e.g. \"current\". Omitted if Confluence did not return it."
+        },
+        "position": {
+          "type": "integer",
+          "description": "Ordering position of the child page among its siblings, as reported by Confluence. Omitted (not defaulted to 0) if Confluence did not return a numeric position, since 0 is itself a legitimate position."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Version number of the child page at the time of listing; informational only (call get_confluence_page for the authoritative version before editing). Omitted if Confluence did not return it."
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "description": "Absolute Confluence UI URL for the child page, for the user to open in a browser."
+        }
+      },
+      "required": ["pageId", "url"]
+    }
+  }
+}

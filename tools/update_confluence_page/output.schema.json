@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mcp-confluence-file-based:schema:v2.0.0:tools:update_confluence_page:output",
+  "title": "Update Confluence Page Output",
+  "description": "Successful structuredContent returned after updating a page.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the updated page; the canonical identifier to pass to other page-target tools."
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the page after the update. Omitted if Confluence did not return it."
+        },
+        "type": {
+          "type": "string",
+          "description": "Content type of the item, e.g. \"page\" or \"blogpost\". Omitted if Confluence did not return it."
+        },
+        "status": {
+          "type": "string",
+          "description": "Content status reported by Confluence, e.g. \"current\". Omitted if Confluence did not return it."
+        },
+        "spaceKey": {
+          "type": "string",
+          "description": "Key of the space that contains the page, e.g. \"DOC\". Omitted if Confluence did not return it."
+        },
+        "currentVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Version number the page was at immediately before this update (the expectedVersion you supplied)."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 2,
+          "description": "New version number of the page after this update. Pass this value as expectedVersion to the next update_confluence_page or move_confluence_page call."
+        },
+        "minorEdit": {
+          "type": "boolean",
+          "description": "Whether this update was saved as a Confluence minor edit. Omitted if Confluence did not return it."
+        },
+        "versionMessage": {
+          "type": "string",
+          "description": "Version comment recorded with this update, if any. Omitted if Confluence did not return it."
+        },
+        "versionWhen": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp (ISO 8601) when this update was saved. Omitted if Confluence did not return it."
+        },
+        "link": {
+          "type": "string",
+          "format": "uri",
+          "description": "Absolute Confluence UI URL for the page, for the user to open in a browser."
+        }
+  },
+  "required": [
+        "pageId",
+        "currentVersion",
+        "version",
+        "link"
+  ]
+}
