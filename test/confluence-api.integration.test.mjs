@@ -359,7 +359,7 @@ test("fetchAllPageLabels paginates and add/remove label endpoints respond", asyn
     res.end("");
   });
   try {
-    const labels = await fetchAllPageLabels(mock.baseUrl, "42", "PAT", false, 2);
+    const labels = await fetchAllPageLabels(mock.baseUrl, "42", "PAT", false, undefined, 2);
     assert.equal(labels.status, 200);
     assert.equal(labels.labels.length, 3);
 
@@ -390,7 +390,7 @@ test("fetchAllPageLabels never returns more than the exact hard cap (D5, no over
     res.end(JSON.stringify({ results: labelsOf(start, 50) }));
   });
   try {
-    const out = await fetchAllPageLabels(mock.baseUrl, "42", "PAT", false, 50, 120);
+    const out = await fetchAllPageLabels(mock.baseUrl, "42", "PAT", false, 120, 50);
     assert.equal(out.status, 200);
     assert.equal(out.labels.length, 120, "must return exactly the hard cap, never more");
     assert.equal(requestCount, 3, "must stop requesting once the hard cap is reached");

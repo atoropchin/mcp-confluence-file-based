@@ -544,8 +544,8 @@ export async function fetchAllPageLabels(
   pageId: string,
   pat: string,
   insecureTls: boolean,
-  pageLimit = 200,
-  maxTotalPages: number
+  maxTotalPages: number,
+  pageLimit = 200
 ): Promise<LabelsListResponse> {
   const limit = Math.min(Math.max(Number(pageLimit) || 200, 1), 500);
   const hardLimit = Math.max(1, Math.floor(Number(maxTotalPages) || DEFAULT_MAX_TOTAL_PAGES));

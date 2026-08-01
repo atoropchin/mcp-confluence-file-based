@@ -10,7 +10,7 @@ import type { ToolContext } from "../app-types.js";
 import type { ToolResult } from "../types.js";
 
 interface ConfluencePage {
-  id: string;
+  id?: unknown;
   type?: unknown;
   status?: string;
   title?: unknown;
@@ -93,7 +93,7 @@ export async function handleUpdateConfluencePage(
   }
 
   const newVersion = actualVersion + 1;
-  const pageId = currentPage.id || resolvedId;
+  const pageId = typeof currentPage.id === "string" && currentPage.id !== "" ? currentPage.id : resolvedId;
   const putResult = await updatePage(cfg.baseUrl, cfg.pat, cfg.insecureTls, {
     pageId,
     pageType,

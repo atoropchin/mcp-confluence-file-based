@@ -70,6 +70,10 @@ Why this shape: per the MCP specification, `outputSchema` describes successful r
 
 The set of codes is closed: these five values are the complete list.
 
+### Retries and idempotency
+
+The server automatically retries transient upstream failures: HTTP 429 (honoring `Retry-After`), plus 502/503/504 and connection timeouts for writes. For the non-idempotent operations — `create_confluence_page` and `upload_confluence_page_attachment` — a retry can, in rare cases, apply the request twice: if Confluence processed the original call but the response was lost in transit (for example, a proxy returned 502), the retried call may create a duplicate page or an extra attachment version. `update_confluence_page` and `move_confluence_page` are not affected — the `expectedVersion` check makes a double-applied write fail with `VersionMismatch`. If a create or upload fails with `UpstreamError` on an unreliable network, verify the result first (for example with `list_confluence_pages` or `list_confluence_page_attachments`) before retrying.
+
 ## Input Validation
 
 Tool arguments are validated against `tools/<name>/input.schema.json` (JSON Schema draft 2020-12) with `ajv` + `ajv-formats` before the handler runs:

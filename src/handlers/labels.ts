@@ -58,7 +58,6 @@ export async function handleListConfluencePageLabels(
     resolvedId,
     cfg.pat,
     cfg.insecureTls,
-    undefined,
     cfg.maxTotalPages
   );
   if (status !== 200) {
@@ -91,7 +90,6 @@ export async function handleAddConfluencePageLabels(
     resolvedId,
     cfg.pat,
     cfg.insecureTls,
-    undefined,
     cfg.maxTotalPages
   );
   if (before.status !== 200) {
@@ -123,7 +121,6 @@ export async function handleAddConfluencePageLabels(
     resolvedId,
     cfg.pat,
     cfg.insecureTls,
-    undefined,
     cfg.maxTotalPages
   );
   if (after.status !== 200) {
@@ -160,7 +157,6 @@ export async function handleRemoveConfluencePageLabels(
     resolvedId,
     cfg.pat,
     cfg.insecureTls,
-    undefined,
     cfg.maxTotalPages
   );
   if (before.status !== 200) {
@@ -194,7 +190,6 @@ export async function handleRemoveConfluencePageLabels(
     resolvedId,
     cfg.pat,
     cfg.insecureTls,
-    undefined,
     cfg.maxTotalPages
   );
   if (after.status !== 200) {

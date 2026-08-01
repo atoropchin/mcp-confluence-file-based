@@ -13,7 +13,7 @@ interface RestAncestor {
 }
 
 interface ConfluencePage {
-  id: string;
+  id?: unknown;
   type?: unknown;
   status?: unknown;
   title?: unknown;
@@ -105,7 +105,7 @@ export async function handleMoveConfluencePage(
 
   const newVersion = actualVersion + 1;
   const movedResult = await movePage(cfg.baseUrl, cfg.pat, cfg.insecureTls, {
-    pageId: currentPage.id || pageId,
+    pageId: typeof currentPage.id === "string" && currentPage.id !== "" ? currentPage.id : pageId,
     pageType,
     title: pageTitle,
     spaceKey: pageSpaceKey,
@@ -123,7 +123,7 @@ export async function handleMoveConfluencePage(
   const moved = movedResult.json as ConfluencePage;
   // The PUT response to a write can be truncated (no expand), so link/pageId/version are derived
   // from values we already know are correct (the request we just sent successfully), not from moved.
-  const resolvedPageId = String(moved.id || pageId);
+  const resolvedPageId = typeof moved.id === "string" && moved.id !== "" ? moved.id : pageId;
   const link = buildPageUiUrl(cfg.baseUrl, String(moved._links?.webui ?? ""), resolvedPageId);
 
   const title = optionalString(moved.title);
