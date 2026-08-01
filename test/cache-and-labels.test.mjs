@@ -6,11 +6,13 @@ import path from "node:path";
 
 import {
   cleanupOldCacheFiles,
+  ensureCacheDir,
   MCP_CACHE_FILE_PREFIX,
   parseAttachmentByteLimit,
   parseBodyFileByteLimit,
   readBinaryFile,
   readBodyFromFile,
+  writeBodyToCache,
 } from "../dist/src/cache.js";
 import { normalizeLabelNames, computeLabelDiff } from "../dist/src/tools.js";
 import { ToolError } from "../dist/src/tool-error.js";
@@ -112,7 +114,7 @@ test("readBinaryFile reports a missing file as FileError", () => {
   }
 });
 
-test("parseAttachmentByteLimit defaults to 5 MiB when unset, zero, or invalid (D9)", () => {
+test("parseAttachmentByteLimit defaults to 5 MiB when unset, zero, or invalid", () => {
   const previous = process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES;
   try {
     delete process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES;
@@ -177,3 +179,50 @@ test("cleanupOldCacheFiles removes only MCP-managed stale xhtml files", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test(
+  "ensureCacheDir creates a fresh directory with mode 0700",
+  { skip: process.platform === "win32" && "POSIX permissions only" },
+  () => {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-cache-fresh-"));
+    const dir = path.join(parent, "nested", "cache");
+    try {
+      ensureCacheDir(dir);
+      const mode = fs.statSync(dir).mode & 0o777;
+      assert.equal(mode, 0o700);
+    } finally {
+      fs.rmSync(parent, { recursive: true, force: true });
+    }
+  }
+);
+
+test(
+  "ensureCacheDir leaves a pre-existing directory's mode unchanged",
+  { skip: process.platform === "win32" && "POSIX permissions only" },
+  () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-cache-preexisting-"));
+    fs.chmodSync(dir, 0o755);
+    try {
+      ensureCacheDir(dir);
+      const mode = fs.statSync(dir).mode & 0o777;
+      assert.equal(mode, 0o755);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+);
+
+test(
+  "writeBodyToCache writes body files with mode 0600",
+  { skip: process.platform === "win32" && "POSIX permissions only" },
+  () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-cache-body-mode-"));
+    try {
+      const full = writeBodyToCache(dir, 0, "get", "123", 1, "<p>hello</p>");
+      const mode = fs.statSync(full).mode & 0o777;
+      assert.equal(mode, 0o600);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+);

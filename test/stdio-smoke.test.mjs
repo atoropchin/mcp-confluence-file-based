@@ -90,7 +90,12 @@ test("stdio smoke: MCP server starts and responds to listTools", async () => {
   }
 });
 
-test("stdio smoke: SIGTERM triggers graceful shutdown and self-exit with code 0", async () => {
+// Windows has no POSIX signals: child.kill("SIGTERM") force-terminates the process there
+// (TerminateProcess, like SIGKILL), so the SIGTERM handler never runs and graceful-shutdown
+// semantics cannot be observed. The behavior under test is POSIX-only by definition.
+const skipOnWindows = process.platform === "win32" && "no POSIX signals on Windows";
+
+test("stdio smoke: SIGTERM triggers graceful shutdown and self-exit with code 0", { skip: skipOnWindows }, async () => {
   const child = spawn(process.execPath, ["dist/server.js"], {
     cwd: packageRoot,
     env: stringEnv(),

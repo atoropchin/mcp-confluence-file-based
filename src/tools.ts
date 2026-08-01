@@ -139,6 +139,11 @@ export function loadToolDescriptors(toolsDir: string): ToolDescriptor[] {
   return tools;
 }
 
+/**
+ * Normalizes the `labels` tool argument into a clean list of names: accepts either an array or a
+ * single scalar (a lone string is wrapped, not rejected), trims each entry, drops blanks, and
+ * deduplicates while preserving first-occurrence order.
+ */
 export function normalizeLabelNames(input: unknown): string[] {
   const raw = Array.isArray(input) ? input : [input];
   const unique = new Set<string>();
@@ -150,6 +155,12 @@ export function normalizeLabelNames(input: unknown): string[] {
   return [...unique];
 }
 
+/**
+ * Splits requested labels into `action` (what will actually be sent to Confluence) and `skipped`
+ * (already in the desired state). The split inverts with `mode`: for "add", labels the page
+ * already has are skipped; for "remove", labels the page does not have are skipped. This is what
+ * makes both label tools idempotent - repeating a call performs no upstream writes.
+ */
 export function computeLabelDiff(
   existingLabelNames: string[],
   requestedLabels: string[],

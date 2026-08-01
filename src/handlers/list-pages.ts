@@ -2,7 +2,7 @@ import { searchContent, publicErrorSnippet } from "../confluence-api.js";
 import { errorResult, structuredSuccess } from "../responses.js";
 import { buildPageUiUrl } from "../links.js";
 import { buildListPagesCql } from "../cql.js";
-import { assertFromBeforeTo } from "../dates.js";
+import { assertFromBeforeTo, parseIsoDateTimeWithTz } from "../dates.js";
 import type { ToolContext } from "../app-types.js";
 import type { ToolResult } from "../types.js";
 
@@ -79,6 +79,18 @@ export async function handleListConfluencePages(
 
   // Schema already enforces "spaceKey + at least one limiting filter" and the
   // parentId/ancestorId mutual exclusion (input.schema.json allOf/anyOf/not) - not duplicated here.
+  // Each provided date bound is validated individually: ajv's `format: date-time` accepts a few
+  // values `new Date` cannot parse (e.g. a leap second), which would otherwise turn into a
+  // garbage CQL literal instead of a clean InvalidParams error.
+  const dateBounds = [
+    ["modifiedFrom", modifiedFrom],
+    ["modifiedTo", modifiedTo],
+    ["createdFrom", createdFrom],
+    ["createdTo", createdTo],
+  ] as const;
+  for (const [field, value] of dateBounds) {
+    if (value !== undefined) parseIsoDateTimeWithTz(value, field);
+  }
   assertFromBeforeTo("modifiedFrom", modifiedFrom, "modifiedTo", modifiedTo);
   assertFromBeforeTo("createdFrom", createdFrom, "createdTo", createdTo);
 

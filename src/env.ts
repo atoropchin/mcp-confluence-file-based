@@ -46,7 +46,7 @@ export function readRuntimeConfig(): RuntimeConfig {
     : DEFAULT_CACHE_CLEANUP_INTERVAL_MS;
   const bodyFileMaxBytes = parseBodyFileByteLimit(process.env.CONFLUENCE_BODY_FILE_MAX_BYTES);
   // CONFLUENCE_MAX_TOTAL_PAGES takes priority; CONFLUENCE_MAX_TOTAL_CHILD_PAGES is a
-  // backward-compatible alias for the same general pagination hard cap (D9).
+  // backward-compatible alias for the same general pagination hard cap.
   const maxTotalPagesRaw = firstNonEmpty(
     process.env.CONFLUENCE_MAX_TOTAL_PAGES,
     process.env.CONFLUENCE_MAX_TOTAL_CHILD_PAGES

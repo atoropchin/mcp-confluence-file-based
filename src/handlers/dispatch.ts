@@ -57,6 +57,10 @@ export async function handleToolCall(
   try {
     result = await handler(ctx, args);
   } catch (e) {
+    // Most specific first: ToolError already carries one of the five public codes; McpError is
+    // narrowed to InvalidParams/InternalError; UpstreamFetchError (network/breaker) becomes
+    // UpstreamError with its message sanitized via publicErrorSnippet so upstream details never
+    // leak verbatim; anything else is an unexpected bug and surfaces as InternalError.
     if (e instanceof ToolError) return errorResult(e.code, e.message);
     if (e instanceof McpError) return errorResult(mcpErrorToToolErrorCode(e), e.message);
     if (e instanceof UpstreamFetchError) return errorResult("UpstreamError", publicErrorSnippet(e.message));

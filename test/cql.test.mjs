@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   escapeCqlString,
   toCqlDateTime,
-  toCqlDateTimeUtcFallback,
+  toCqlDateTimeIso,
   buildListPagesCql,
 } from "../dist/src/cql.js";
 import { ToolError } from "../dist/src/tool-error.js";
@@ -42,14 +42,14 @@ test("escapeCqlString allows a 255-character value but rejects 256", () => {
   assertInvalidParams(() => escapeCqlString(tooLong, "label"));
 });
 
-test("toCqlDateTime (active/base mode) quotes the ISO string unchanged", () => {
-  assert.equal(toCqlDateTime("2026-07-01T00:00:00+04:00"), '"2026-07-01T00:00:00+04:00"');
-  assert.equal(toCqlDateTime("2026-08-01T00:00:00Z"), '"2026-08-01T00:00:00Z"');
+test("toCqlDateTime formats as UTC yyyy-MM-dd HH:mm (Confluence CQL rejects full ISO 8601)", () => {
+  assert.equal(toCqlDateTime("2026-07-01T00:00:00+04:00"), '"2026-06-30 20:00"');
+  assert.equal(toCqlDateTime("2026-08-01T00:00:00Z"), '"2026-08-01 00:00"');
 });
 
-test("toCqlDateTimeUtcFallback (unverified fallback mode) formats as UTC yyyy-MM-dd HH:mm", () => {
-  assert.equal(toCqlDateTimeUtcFallback("2026-07-01T00:00:00+04:00"), '"2026-06-30 20:00"');
-  assert.equal(toCqlDateTimeUtcFallback("2026-08-01T00:00:00Z"), '"2026-08-01 00:00"');
+test("toCqlDateTimeIso (unused ISO alternative) quotes the ISO string unchanged", () => {
+  assert.equal(toCqlDateTimeIso("2026-07-01T00:00:00+04:00"), '"2026-07-01T00:00:00+04:00"');
+  assert.equal(toCqlDateTimeIso("2026-08-01T00:00:00Z"), '"2026-08-01T00:00:00Z"');
 });
 
 test("buildListPagesCql: only space + label", () => {
@@ -65,7 +65,7 @@ test("buildListPagesCql: space + modified date range", () => {
   });
   assert.equal(
     cql,
-    'type = page AND space = "DOCS" AND lastmodified >= "2026-07-01T00:00:00Z" AND lastmodified < "2026-08-01T00:00:00Z"'
+    'type = page AND space = "DOCS" AND lastmodified >= "2026-07-01 00:00" AND lastmodified < "2026-08-01 00:00"'
   );
 });
 
@@ -77,7 +77,7 @@ test("buildListPagesCql: space + created date range", () => {
   });
   assert.equal(
     cql,
-    'type = page AND space = "DOCS" AND created >= "2026-01-01T00:00:00Z" AND created < "2026-02-01T00:00:00Z"'
+    'type = page AND space = "DOCS" AND created >= "2026-01-01 00:00" AND created < "2026-02-01 00:00"'
   );
 });
 
@@ -114,8 +114,8 @@ test("buildListPagesCql: clause order is deterministic across every filter", () 
   });
   assert.equal(
     cql,
-    'type = page AND space = "DOCS" AND lastmodified >= "2026-07-01T00:00:00Z" AND lastmodified < "2026-08-01T00:00:00Z" ' +
-      'AND created >= "2026-01-01T00:00:00Z" AND created < "2026-02-01T00:00:00Z" AND title ~ "release" AND label = "foo" AND parent = 123'
+    'type = page AND space = "DOCS" AND lastmodified >= "2026-07-01 00:00" AND lastmodified < "2026-08-01 00:00" ' +
+      'AND created >= "2026-01-01 00:00" AND created < "2026-02-01 00:00" AND title ~ "release" AND label = "foo" AND parent = 123'
   );
 });
 

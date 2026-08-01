@@ -15,22 +15,22 @@
     "modifiedFrom": {
       "type": "string",
       "format": "date-time",
-      "description": "Inclusive lower bound for current last-modified time."
+      "description": "Inclusive lower bound for current last-modified time. Applied at minute precision (seconds truncated): the bound is converted to UTC and sent as a timezone-less CQL literal, which Confluence interprets in the Confluence account's timezone - when that timezone is not UTC the effective bound shifts by its UTC offset."
     },
     "modifiedTo": {
       "type": "string",
       "format": "date-time",
-      "description": "Exclusive upper bound for current last-modified time."
+      "description": "Exclusive upper bound for current last-modified time. Applied at minute precision (seconds truncated): the bound is converted to UTC and sent as a timezone-less CQL literal, which Confluence interprets in the Confluence account's timezone - when that timezone is not UTC the effective bound shifts by its UTC offset."
     },
     "createdFrom": {
       "type": "string",
       "format": "date-time",
-      "description": "Inclusive lower bound for creation time."
+      "description": "Inclusive lower bound for creation time. Applied at minute precision (seconds truncated): the bound is converted to UTC and sent as a timezone-less CQL literal, which Confluence interprets in the Confluence account's timezone - when that timezone is not UTC the effective bound shifts by its UTC offset."
     },
     "createdTo": {
       "type": "string",
       "format": "date-time",
-      "description": "Exclusive upper bound for creation time."
+      "description": "Exclusive upper bound for creation time. Applied at minute precision (seconds truncated): the bound is converted to UTC and sent as a timezone-less CQL literal, which Confluence interprets in the Confluence account's timezone - when that timezone is not UTC the effective bound shifts by its UTC offset."
     },
     "titleContains": {
       "type": "string",

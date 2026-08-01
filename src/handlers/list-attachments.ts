@@ -5,7 +5,7 @@ import { resolvePageIdFromArgs } from "../page-ref.js";
 import type { ToolContext } from "../app-types.js";
 import type { ToolResult } from "../types.js";
 
-/** Tool-level hard cap for returned attachments; a fixed constant, not configurable via ENV (see plan 04). */
+/** Tool-level hard cap for returned attachments; intentionally a fixed constant, not configurable via ENV. */
 const ATTACHMENT_HARD_CAP = 100;
 
 export async function handleListConfluencePageAttachments(

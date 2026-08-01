@@ -11,7 +11,7 @@ function hasControlCharacter(value: string): boolean {
 }
 
 /**
- * Escapes a user-supplied string for safe use inside a double-quoted CQL literal (D6):
+ * Escapes a user-supplied string for safe use inside a double-quoted CQL literal:
  * rejects control characters and overlong values, then escapes `\` before `"`. The caller
  * must not concatenate any other user input into the CQL string outside this function.
  */
@@ -31,33 +31,29 @@ export function escapeCqlString(value: string, fieldName: string): string {
  * Converts a validated ISO 8601 datetime (with mandatory timezone, see dates.ts) into the CQL
  * literal used for `lastmodified`/`created` bounds.
  *
- * ACTIVE MODE (base, per research/plan 03): pass the ISO string through unchanged, quoted.
- * This is what is wired into buildListPagesCql below.
- *
- * Risk R2 (unverified): some Confluence Server/DC CQL parsers reject full ISO 8601 strings and
- * only accept "yyyy-MM-dd HH:mm" in the account timezone. This has NOT been confirmed against a
- * real instance in this change. Do not switch to the fallback below without running the manual
- * verification described in plan 03's acceptance criteria; see the implementation report for the
- * current verification status.
+ * The Confluence Server/Data Center CQL parser rejects full ISO 8601 datetimes with HTTP 400
+ * and expects "yyyy-MM-dd HH:mm", so the moment is converted to UTC at minute precision.
+ * Two consequences of this format:
+ * - seconds are truncated, so an exclusive upper bound (`<`) can exclude up to 59 seconds
+ *   below the requested moment;
+ * - CQL datetime literals carry no timezone and are interpreted in the Confluence account's
+ *   timezone, so bounds shift by the account's UTC offset when that timezone is not UTC.
  */
 export function toCqlDateTime(isoString: string): string {
-  return `"${isoString}"`;
-}
-
-/**
- * Fallback CQL datetime literal (R2, NOT currently wired into buildListPagesCql): converts the
- * moment to UTC and formats it as "yyyy-MM-dd HH:mm" (minute precision), which is what some
- * Confluence Server/DC CQL parsers require instead of full ISO 8601. Kept here and unit-tested so
- * it is ready to swap in if manual verification against a real instance shows the active mode is
- * rejected; switching modes without that verification is out of scope for this change.
- */
-export function toCqlDateTimeUtcFallback(isoString: string): string {
   const d = new Date(isoString);
   const pad = (n: number) => String(n).padStart(2, "0");
   const formatted =
     `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ` +
     `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
   return `"${formatted}"`;
+}
+
+/**
+ * ISO 8601 passthrough, not used by buildListPagesCql: kept as an alternative in case future
+ * Confluence versions start accepting full ISO 8601 datetimes in CQL.
+ */
+export function toCqlDateTimeIso(isoString: string): string {
+  return `"${isoString}"`;
 }
 
 export interface ListPagesCqlArgs {

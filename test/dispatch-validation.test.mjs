@@ -481,6 +481,19 @@ test("list_confluence_pages: modifiedFrom >= modifiedTo is rejected as InvalidPa
   assert.equal(readErrorPayload(out).error.code, "InvalidParams");
 });
 
+test("list_confluence_pages: a lone date bound that Date cannot parse (leap second) is rejected as InvalidParams, not sent upstream", async () => {
+  // Ajv's `format: date-time` accepts an RFC 3339 leap second, but `new Date` cannot parse it;
+  // without per-bound validation this would become a garbage "NaN-NaN-NaN NaN:NaN" CQL literal.
+  const out = await handleToolCall(
+    "list_confluence_pages",
+    { spaceKey: "DOCS", modifiedFrom: "2026-06-30T23:59:60Z" },
+    makeCtx("http://127.0.0.1:1")
+  );
+  assert.equal(out.isError, true);
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
+});
+
 test("list_confluence_pages: raw cql is rejected as an unknown field (InvalidParams)", async () => {
   const out = await handleToolCall(
     "list_confluence_pages",
@@ -658,7 +671,7 @@ test("list_confluence_page_attachments returns attachmentCount 0 for a page with
   }
 });
 
-test("list_confluence_page_attachments never returns more than the exact hard cap of 100 (D5, no overshoot)", async () => {
+test("list_confluence_page_attachments never returns more than the exact hard cap of 100 (no overshoot)", async () => {
   let requestCount = 0;
   const mock = await startMockServer((req, res) => {
     requestCount += 1;
@@ -695,7 +708,7 @@ test("list_confluence_page_attachments omits optional metadata fields that Confl
     res.end(JSON.stringify({
       results: [{
         id: "900",
-        // history/version present so the id-based follow-up fetch (R3) is not triggered;
+        // history/version present so the id-based follow-up fetch is not triggered;
         // title, metadata.mediaType and extensions.fileSize are missing (truncated REST response).
         version: { number: 3, when: "2026-08-01T00:00:00.000Z" },
         history: { createdDate: "2026-07-01T00:00:00.000Z" },
@@ -803,7 +816,7 @@ test("upload_confluence_page_attachment rejects a file over CONFLUENCE_ATTACHMEN
   }
 });
 
-test("upload_confluence_page_attachment creates a new attachment when no filename match exists (D7)", async () => {
+test("upload_confluence_page_attachment creates a new attachment when no filename match exists", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-dispatch-upload-create-"));
   const filePath = path.join(tmpDir, "report.txt");
   fs.writeFileSync(filePath, "report contents", "utf8");
@@ -899,7 +912,7 @@ test("upload_confluence_page_attachment fails with UpstreamError when the Conflu
   }
 });
 
-test("upload_confluence_page_attachment uploads a new version when exactly one filename match exists (D7, R3)", async () => {
+test("upload_confluence_page_attachment uploads a new version when exactly one filename match exists", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-dispatch-upload-version-"));
   const filePath = path.join(tmpDir, "report.txt");
   fs.writeFileSync(filePath, "updated contents", "utf8");
@@ -929,7 +942,7 @@ test("upload_confluence_page_attachment uploads a new version when exactly one f
       assert.match(body, /name="file"; filename="report\.txt"/);
       res.statusCode = 200;
       res.setHeader("content-type", "application/json");
-      // R3: the /data endpoint responds with a bare attachment object, no `results` wrapper.
+      // The /data endpoint responds with a bare attachment object, no `results` wrapper.
       res.end(JSON.stringify({
         id: "700",
         title: "report.txt",
@@ -961,7 +974,7 @@ test("upload_confluence_page_attachment uploads a new version when exactly one f
   }
 });
 
-test("upload_confluence_page_attachment rejects ambiguous filename matches with UpstreamError, not the first match (D7)", async () => {
+test("upload_confluence_page_attachment rejects ambiguous filename matches with UpstreamError, not the first match", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-dispatch-upload-ambiguous-"));
   const filePath = path.join(tmpDir, "dup.txt");
   fs.writeFileSync(filePath, "contents", "utf8");

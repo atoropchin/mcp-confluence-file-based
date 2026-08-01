@@ -5,6 +5,16 @@ const MAX_REDIRECTIONS = 10;
 const DEFAULT_MAX_TOTAL_PAGES = 5000;
 const MAX_ERROR_BODY_CHARS = 500;
 const MAX_PUBLIC_ERROR_SNIPPET_CHARS = 200;
+// Resilience tuning. The numbers are judgment calls sized for an interactive MCP session, where
+// a stuck tool call blocks the whole conversation:
+// - writes get a longer timeout than reads (large page bodies / multipart uploads) but fewer
+//   retry attempts, because a retried write that actually reached Confluence can be applied twice
+//   (see docs/contracts.md, "Retries and idempotency");
+// - backoff is exponential from 250ms capped at 2s, and an upstream `Retry-After` on 429 is
+//   honored but capped at 15s so a misbehaving proxy cannot park a call for minutes;
+// - the per-operation circuit breaker opens after 5 consecutive failed calls (not attempts) and
+//   stays open for 30s, long enough to stop hammering a down instance without much delaying
+//   recovery once it is back.
 const FETCH_TIMEOUT_MS_READ = 30_000;
 const FETCH_TIMEOUT_MS_WRITE = 45_000;
 const RETRY_MAX_ATTEMPTS_READ = 3;
@@ -108,7 +118,7 @@ function truncateForError(text: string): string {
   return text.length > MAX_ERROR_BODY_CHARS ? `${text.slice(0, MAX_ERROR_BODY_CHARS)}...[truncated]` : text;
 }
 
-/** Trims a REST batch so that `alreadyCollected + result.length` never exceeds `hardLimit` (D5: exact hard cap, no overshoot). */
+/** Trims a REST batch so that `alreadyCollected + result.length` never exceeds `hardLimit` (exact cap, no overshoot). */
 function capBatch<T>(hardLimit: number, alreadyCollected: number, batch: T[]): T[] {
   const remaining = hardLimit - alreadyCollected;
   if (remaining <= 0) return [];
@@ -538,7 +548,7 @@ export async function searchContent(
   return { status: 200, text: "", results };
 }
 
-/** Paginates `GET .../label` up to `maxTotalPages` items with an exact hard cap (D5, no overshoot). */
+/** Paginates `GET .../label` up to `maxTotalPages` items with an exact hard cap (no overshoot). */
 export async function fetchAllPageLabels(
   baseUrl: string,
   pageId: string,
@@ -626,7 +636,7 @@ interface AttachmentsListResponse<T = unknown> {
   attachments: T[];
 }
 
-/** Paginates `GET .../child/attachment` up to `hardLimit` items with an exact hard cap (D5, no overshoot). */
+/** Paginates `GET .../child/attachment` up to `hardLimit` items with an exact hard cap (no overshoot). */
 export async function fetchPageAttachments(
   baseUrl: string,
   pageId: string,
@@ -663,7 +673,7 @@ export async function fetchPageAttachments(
   return { status: 200, text: "", attachments };
 }
 
-/** Exact (case-sensitive) filename lookup used for upload create-vs-new-version detection (D7). */
+/** Exact (case-sensitive) filename lookup used for upload create-vs-new-version detection. */
 export async function fetchAttachmentByFilename(
   baseUrl: string,
   pageId: string,
@@ -690,7 +700,7 @@ export async function fetchAttachmentByFilename(
   }
 }
 
-/** Follow-up GET used when an upload response omits `history`/`version` (R3). */
+/** Follow-up GET used when an upload response omits `history`/`version`. */
 export async function fetchAttachmentById(
   baseUrl: string,
   attachmentId: string,
@@ -721,11 +731,11 @@ function buildAttachmentFormData(payload: AttachmentUploadPayload): FormData {
 }
 
 function attachmentHeaders(pat: string): Record<string, string> {
-  // D8: Confluence Server/DC XSRF filter rejects multipart writes without this header.
+  // The Confluence Server/DC XSRF filter rejects multipart writes without this header.
   return { ...buildAuthHeaders(pat), "X-Atlassian-Token": "no-check" };
 }
 
-/** Creates a new attachment. Confluence responds with `{results: [attachment]}` (R3). */
+/** Creates a new attachment. Confluence responds with `{results: [attachment]}`. */
 export async function uploadAttachment(
   baseUrl: string,
   pageId: string,
@@ -742,7 +752,7 @@ export async function uploadAttachment(
   return parseJsonIfSuccess(r.status, text, [200, 201]);
 }
 
-/** Uploads a new version of an existing attachment. Confluence responds with a bare attachment object, no `results` wrapper (R3). */
+/** Uploads a new version of an existing attachment. Confluence responds with a bare attachment object, no `results` wrapper. */
 export async function uploadAttachmentVersion(
   baseUrl: string,
   pageId: string,

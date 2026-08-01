@@ -17,6 +17,21 @@ function sameOrigin(a: string, b: string): boolean {
   return new NodeURL(a).origin.toLowerCase() === new NodeURL(b).origin.toLowerCase();
 }
 
+/**
+ * Parses a user-supplied Confluence page reference (full URL or absolute path) into either a
+ * numeric page id or a spaceKey+title pair. Supported forms, checked in this order:
+ *
+ * 1. `?pageId=<digits>` anywhere in the query string (e.g. /pages/viewpage.action?pageId=123) -
+ *    wins over any path pattern; a non-numeric pageId is rejected rather than falling through.
+ * 2. `/display/<SPACE>/<Title>` and `/wiki/display/<SPACE>/<Title>` - resolved to spaceKey+title
+ *    (`+` and percent-encoding are decoded); the caller must look the id up via search.
+ * 3. `/spaces/<SPACE>/pages/<digits>[/...]` and `/wiki/spaces/...` ("pretty" URLs) - the numeric
+ *    segment is taken as the page id.
+ *
+ * Full URLs must share the origin with `baseUrl` (an InvalidParams is thrown otherwise, so a
+ * reference to a different Confluence never resolves against this one). Anything unrecognized
+ * returns null and the caller decides how to report it.
+ */
 export function parseConfluencePageRef(raw: string, baseUrl: string): ParsedPageRef {
   const s = String(raw ?? "").trim();
   if (!s) return null;
@@ -64,8 +79,19 @@ export function parseConfluencePageRef(raw: string, baseUrl: string): ParsedPage
   for (const re of displayPatterns) {
     const m = pathname.match(re);
     if (!m) continue;
-    const spaceKey = decodeURIComponent(m[1].replace(/\+/g, " ")).trim();
-    const title = decodeURIComponent(m[2].replace(/\+/g, " ")).trim();
+    let spaceKey: string;
+    let title: string;
+    try {
+      // decodeURIComponent throws URIError on malformed percent-encoding (e.g. a stray
+      // "%" not followed by two hex digits); that is bad user input, not a server bug.
+      spaceKey = decodeURIComponent(m[1].replace(/\+/g, " ")).trim();
+      title = decodeURIComponent(m[2].replace(/\+/g, " ")).trim();
+    } catch {
+      throw new ToolError(
+        "InvalidParams",
+        `pageUrl contains invalid percent-encoding in the /display/ path: ${JSON.stringify(pathname)}`
+      );
+    }
     if (spaceKey && title) return { kind: "display", spaceKey, title };
   }
 

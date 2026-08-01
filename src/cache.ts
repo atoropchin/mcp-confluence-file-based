@@ -21,7 +21,7 @@ export function parseBodyFileByteLimit(raw: unknown): number {
   return Math.floor(parsed);
 }
 
-/** Unlike body-file limits, "no limit" is not supported for attachment uploads (D9): 0 or invalid values fall back to the default. */
+/** Unlike body-file limits, "no limit" is not supported for attachment uploads: 0 or invalid values fall back to the default. */
 export function parseAttachmentByteLimit(raw: unknown): number {
   const s = String(raw ?? "").trim();
   if (!s) return DEFAULT_ATTACHMENT_MAX_BYTES;
@@ -32,10 +32,18 @@ export function parseAttachmentByteLimit(raw: unknown): number {
 
 export function ensureCacheDir(cacheDir: string): void {
   try {
-    fs.mkdirSync(cacheDir, { recursive: true, mode: CACHE_DIR_MODE });
-    fs.chmodSync(cacheDir, CACHE_DIR_MODE);
+    // mkdirSync's `mode` option is masked by umask, so an explicit chmod is needed to guarantee
+    // 0700. But we must only chmod a directory we actually created: mkdirSync returns the path
+    // of the first directory it created (or undefined if cacheDir already existed), so a defined
+    // return value is our signal that we own it. Chmod-ing a pre-existing, operator-owned
+    // directory (e.g. a shared 0755 dir) would silently break other consumers of that path.
+    const created = fs.mkdirSync(cacheDir, { recursive: true, mode: CACHE_DIR_MODE });
+    if (created !== undefined) {
+      fs.chmodSync(cacheDir, CACHE_DIR_MODE);
+    }
   } catch {
-    // ignore
+    // Best-effort: chmod can fail on filesystems without POSIX permissions, and a truly
+    // unusable directory surfaces as a FileError on the first cache write anyway.
   }
 }
 
@@ -56,11 +64,13 @@ export function cleanupOldCacheFiles(cacheDir: string, ttlMs = CACHE_TTL_MS): vo
         const st = fs.statSync(full);
         if (now - st.mtimeMs > ttlMs) fs.unlinkSync(full);
       } catch {
-        // ignore single-file errors
+        // A file can disappear between readdir and stat/unlink (concurrent cleanup or manual
+        // deletion); one inaccessible file must not stop the sweep over the rest.
       }
     }
   } catch {
-    // ignore
+    // Cleanup is best-effort housekeeping: an unreadable cache directory must never fail the
+    // tool call that happened to trigger it; stale files are retried on the next sweep.
   }
 }
 
@@ -84,7 +94,9 @@ export function writeBodyToCache(
   const name = `${MCP_CACHE_FILE_PREFIX}${prefix}-${safeId}-v${version ?? 0}-${ts}-${randomToken()}.xhtml`;
   const full = path.join(cacheDir, name);
   try {
-    fs.writeFileSync(full, body, "utf8");
+    // Explicit 0o600 mode: page bodies must stay readable only by the owning process, even if
+    // the cache directory's own permission hardening (see ensureCacheDir) is ever bypassed.
+    fs.writeFileSync(full, body, { encoding: "utf8", mode: 0o600 });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     throw new ToolError("FileError", `cannot write body cache file: ${msg}`);

@@ -43,7 +43,7 @@ function optionalNonNegativeInteger(value: unknown): number | undefined {
 }
 
 /**
- * R3: the create-attachment endpoint responds with `{results: [attachment]}`, while the
+ * The create-attachment endpoint responds with `{results: [attachment]}`, while the
  * new-version `/data` endpoint responds with a bare attachment object. Parse both shapes
  * defensively instead of assuming one envelope.
  */
@@ -64,7 +64,7 @@ function hasHistoryAndVersion(record: RestAttachmentRecord): boolean {
 
 /**
  * Maps a raw REST attachment record to the tool-facing `Attachment` metadata contract. If the
- * record is missing `history`/`version` (seen on some upload responses, R3), performs a
+ * record is missing `history`/`version` (seen on some upload responses), performs a
  * follow-up GET with `expand=history,version` before mapping.
  *
  * Critical field: `attachmentId` is what other calls (e.g. new-version upload) address the

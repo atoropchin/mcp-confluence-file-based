@@ -249,7 +249,7 @@ test("fetchAllChildPages paginates until full list is collected", async () => {
   }
 });
 
-test("fetchAllChildPages never returns more than the exact hard cap (D5, no overshoot)", async () => {
+test("fetchAllChildPages never returns more than the exact hard cap (no overshoot)", async () => {
   let requestCount = 0;
   const pageOf = (offset, count) =>
     Array.from({ length: count }, (_, i) => ({ id: String(offset + i + 1), title: `p${offset + i + 1}` }));
@@ -299,7 +299,7 @@ test("searchContent paginates through cql-filtered results", async () => {
   }
 });
 
-test("searchContent never returns more than the exact hard cap (D5, no overshoot)", async () => {
+test("searchContent never returns more than the exact hard cap (no overshoot)", async () => {
   let requestCount = 0;
   const pageOf = (offset, count) =>
     Array.from({ length: count }, (_, i) => ({ id: String(offset + i + 1), title: `p${offset + i + 1}` }));
@@ -375,7 +375,7 @@ test("fetchAllPageLabels paginates and add/remove label endpoints respond", asyn
   }
 });
 
-test("fetchAllPageLabels never returns more than the exact hard cap (D5, no overshoot)", async () => {
+test("fetchAllPageLabels never returns more than the exact hard cap (no overshoot)", async () => {
   let requestCount = 0;
   const labelsOf = (offset, count) =>
     Array.from({ length: count }, (_, i) => ({ name: `label${offset + i + 1}`, prefix: "global" }));
@@ -424,7 +424,7 @@ test("fetchPageAttachments paginates and requests history,version expand", async
   }
 });
 
-test("fetchPageAttachments never returns more than the exact hard cap (D5, no overshoot)", async () => {
+test("fetchPageAttachments never returns more than the exact hard cap (no overshoot)", async () => {
   let requestCount = 0;
   const pageOf = (offset, count) =>
     Array.from({ length: count }, (_, i) => ({ id: String(offset + i + 1), title: `f${offset + i + 1}.txt` }));
@@ -466,7 +466,7 @@ test("fetchAttachmentByFilename performs an exact-match filename lookup", async 
   }
 });
 
-test("fetchAttachmentById requests history,version expand for the follow-up GET (R3)", async () => {
+test("fetchAttachmentById requests history,version expand for the follow-up GET", async () => {
   const mock = await startMockServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     assert.equal(url.pathname, "/rest/api/content/9");
@@ -483,7 +483,7 @@ test("fetchAttachmentById requests history,version expand for the follow-up GET 
   }
 });
 
-test("uploadAttachment sends multipart/form-data with X-Atlassian-Token and a file field (D8)", async () => {
+test("uploadAttachment sends multipart/form-data with X-Atlassian-Token and a file field", async () => {
   let capturedHeaders;
   let capturedBody = "";
   const mock = await startMockServer(async (req, res) => {
@@ -513,7 +513,7 @@ test("uploadAttachment sends multipart/form-data with X-Atlassian-Token and a fi
   }
 });
 
-test("uploadAttachmentVersion posts to the /data endpoint and accepts an unwrapped attachment response (R3)", async () => {
+test("uploadAttachmentVersion posts to the /data endpoint and accepts an unwrapped attachment response", async () => {
   let capturedPath;
   let capturedHeaders;
   const mock = await startMockServer(async (req, res) => {

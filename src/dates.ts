@@ -1,11 +1,11 @@
 import { ToolError } from "./tool-error.js";
 
 // Ajv's `format: date-time` already rejects most malformed strings; this regex additionally
-// enforces the timezone-required rule from D6/R2 (research allows bare "Z" or numeric offsets only).
+// requires an explicit timezone (bare "Z" or a numeric offset) so the moment is unambiguous.
 const ISO_DATETIME_WITH_TZ = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
 export interface ParsedDateTime {
-  /** Original, validated ISO 8601 string (kept as-is for CQL literal construction). */
+  /** Original, validated ISO 8601 string. */
   raw: string;
   /** Epoch milliseconds, for from/to comparisons. */
   epochMs: number;
@@ -28,7 +28,7 @@ export function parseIsoDateTimeWithTz(value: unknown, fieldName: string): Parse
 }
 
 /**
- * Cross-field bound check for a from/to pair. `From` is inclusive, `To` is exclusive (research decision),
+ * Cross-field bound check for a from/to pair. `From` is inclusive and `To` is exclusive,
  * so the pair is only valid when `from < to`. No-op when either side is absent.
  */
 export function assertFromBeforeTo(

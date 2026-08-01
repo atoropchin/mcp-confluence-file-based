@@ -28,6 +28,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- `list_confluence_pages` date filters (`modifiedFrom`, `modifiedTo`, `createdFrom`, `createdTo`) now generate CQL datetime literals in the `yyyy-MM-dd HH:mm` UTC format instead of full ISO 8601 strings, which the Confluence Data Center CQL parser rejects with HTTP 400 (confirmed on a live instance). Bounds are applied at minute precision; seconds are truncated. The timezone-less literal is interpreted in the Confluence account's timezone, so bounds shift by that account's UTC offset when it is not UTC.
 - List and page results no longer substitute empty strings for decorative metadata fields (`versionWhen`, `createdDate`, `spaceName`, and similar) that Confluence did not return; such fields are now omitted, and only fields critical to the result (`pageId`, `version`, ...) remain required.
 - HTTP 429 responses from Confluence now honor a valid `Retry-After` header (capped at 15s) instead of always falling back to exponential backoff.
 - `move_confluence_page` no longer silently overwrites page content when Confluence's response is missing `body.storage.value`; the move now fails with an `UpstreamError` instead.

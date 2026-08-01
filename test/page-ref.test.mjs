@@ -47,6 +47,38 @@ test("parseConfluencePageRef parses display URL", () => {
   assert.deepEqual(parsed, { kind: "display", spaceKey: "LOYAL", title: "audit-service" });
 });
 
+test("parseConfluencePageRef decodes percent-encoding and + in display URL", () => {
+  const parsed = parseConfluencePageRef(
+    "/display/DOC/Rollout%20100%25%20Complete",
+    "https://confluence.example.com"
+  );
+  assert.deepEqual(parsed, { kind: "display", spaceKey: "DOC", title: "Rollout 100% Complete" });
+});
+
+test("parseConfluencePageRef throws InvalidParams (not InternalError) for malformed percent-encoding in display URL", () => {
+  assert.throws(
+    () => parseConfluencePageRef("/display/DOC/Rollout+100%+Complete", "https://confluence.example.com"),
+    (err) =>
+      err instanceof ToolError &&
+      err.code === "InvalidParams" &&
+      /invalid percent-encoding/.test(err.message)
+  );
+});
+
+test("parseConfluencePageRef throws InvalidParams for malformed percent-encoding in a full same-origin URL", () => {
+  assert.throws(
+    () =>
+      parseConfluencePageRef(
+        "https://confluence.example.com/display/DOC/Rollout+100%+Complete",
+        "https://confluence.example.com"
+      ),
+    (err) =>
+      err instanceof ToolError &&
+      err.code === "InvalidParams" &&
+      /invalid percent-encoding/.test(err.message)
+  );
+});
+
 test("parseConfluencePageRef rejects foreign host with an InvalidParams ToolError", () => {
   assert.throws(
     () => parseConfluencePageRef("https://evil.example.com/display/LOYAL/audit-service", "https://confluence.example.com"),

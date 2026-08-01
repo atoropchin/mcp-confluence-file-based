@@ -31,7 +31,7 @@ export async function handleUploadConfluencePageAttachment(
 
   const { resolvedId } = await resolvePageIdFromArgs(args, cfg.baseUrl, cfg.pat, cfg.insecureTls, resolveDeps);
 
-  // D7: detect an existing attachment by exact filename before deciding create vs new-version.
+  // Detect an existing attachment by exact filename before deciding create vs new-version.
   const existing = await fetchAttachmentByFilename(cfg.baseUrl, resolvedId, filename, cfg.pat, cfg.insecureTls);
   if (existing.status !== 200) {
     return errorResult(
