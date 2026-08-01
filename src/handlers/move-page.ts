@@ -14,9 +14,9 @@ interface RestAncestor {
 
 interface ConfluencePage {
   id: string;
-  type: string;
+  type?: unknown;
   status?: unknown;
-  title: string;
+  title?: unknown;
   space?: { key?: string };
   body?: { storage?: { value?: string } };
   version?: { number?: unknown };

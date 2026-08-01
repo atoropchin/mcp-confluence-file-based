@@ -11,9 +11,9 @@ import type { ToolResult } from "../types.js";
 
 interface ConfluencePage {
   id: string;
-  type: string;
+  type?: unknown;
   status?: string;
-  title: string;
+  title?: unknown;
   space?: { key?: string };
   version?: { number?: unknown; minorEdit?: unknown; message?: unknown; when?: unknown };
   _links?: { webui?: unknown };

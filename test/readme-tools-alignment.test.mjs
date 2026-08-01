@@ -16,7 +16,7 @@ const toolsDir = path.join(packageRoot, "tools");
 
 function extractReadmeTools(readmeText) {
   const sectionMatch = readmeText.match(
-    /## (?:Tools|Инструменты|Herramientas|工具)([\s\S]*?)(?:\n## |\n$)/
+    /## (?:Tools|Herramientas|工具)([\s\S]*?)(?:\n## |\n$)/
   );
   assert.ok(sectionMatch, "README must contain tools section");
   const section = sectionMatch[1];
@@ -48,7 +48,7 @@ function readDescriptorTools(dir) {
 // Start (with ENV / npx / local-run subsections), Security, Documentation.
 const sectionOrderMatchers = [
   /##\s+(Example Workflow|Пример работы|Flujo de ejemplo|示例工作流)/,
-  /##\s+(Tools|Инструменты|Herramientas|工具)/,
+  /##\s+(Tools|Herramientas|工具)/,
   /##\s+(Quick Start|Быстрый старт|Inicio rápido|快速开始)/,
   /###\s+(Runtime Configuration \(ENV\)|Configuración en tiempo de ejecución \(ENV\)|运行时配置 \(ENV\))/,
   /###\s+(npx \(recommended\)|npx \(рекомендуется\)|npx \(recomendado\)|npx（推荐）)/,
