@@ -72,6 +72,7 @@ If someone changed the page between steps 7 and 13, the version check fails and 
 - `CONFLUENCE_PAT` (required) — Confluence Personal Access Token the server authenticates with.
 - `CONFLUENCE_INSECURE_TLS` — set to `true` only for trusted self-signed TLS environments.
 - `CONFLUENCE_CACHE_DIR` — where page bodies are cached locally; treat as sensitive (defaults to system temp).
+- `CONFLUENCE_TEXT_CONTENT_COMPAT` — set to `true` only if your AI assistant sees empty results for successful calls (legacy MCP clients that do not read `structuredContent`).
 - All variables, defaults, and practical examples: see the [runtime configuration reference](docs/configuration.md).
 
 ### npx (recommended)

@@ -68,6 +68,7 @@
 - `CONFLUENCE_PAT`（必填）— 服务器用于认证的 Personal Access Token。
 - `CONFLUENCE_INSECURE_TLS` — 仅在可信的自签名 TLS 环境中设置为 `true`。
 - `CONFLUENCE_CACHE_DIR` — 页面正文的本地缓存位置；请视为敏感数据（默认系统临时目录）。
+- `CONFLUENCE_TEXT_CONTENT_COMPAT` — 仅当你的 AI 助手在调用成功时看到空结果时（老旧 MCP 客户端不读取 `structuredContent`），才设置为 `true`。
 - 所有变量、默认值和实用示例：参见[运行时配置参考](configuration.md)。
 
 ### npx（推荐）

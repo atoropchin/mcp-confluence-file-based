@@ -41,7 +41,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/atoropchin/mcp-confluence-file-based.git"
+    "url": "git+https://github.com/atoropchin/mcp-confluence-file-based.git"
   },
   "bugs": {
     "url": "https://github.com/atoropchin/mcp-confluence-file-based/issues"

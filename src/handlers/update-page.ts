@@ -14,7 +14,7 @@ interface ConfluencePage {
   type: string;
   status?: string;
   title: string;
-  space: { key: string };
+  space?: { key?: string };
   version?: { number?: unknown; minorEdit?: unknown; message?: unknown; when?: unknown };
   _links?: { webui?: unknown };
 }
@@ -77,13 +77,28 @@ export async function handleUpdateConfluencePage(
     return errorResult("VersionMismatch", buildVersionMismatchError(expectedVersion, actualVersion));
   }
 
+  // Critical fields: the write payload below cannot be built safely without these; an
+  // unguarded access would throw a raw TypeError instead of a clean UpstreamError.
+  const pageType = currentPage.type;
+  if (typeof pageType !== "string" || pageType === "") {
+    return errorResult("UpstreamError", "Confluence response is missing type (page type)");
+  }
+  const pageTitle = currentPage.title;
+  if (typeof pageTitle !== "string" || pageTitle === "") {
+    return errorResult("UpstreamError", "Confluence response is missing title (page title)");
+  }
+  const pageSpaceKey = currentPage.space?.key;
+  if (typeof pageSpaceKey !== "string" || pageSpaceKey === "") {
+    return errorResult("UpstreamError", "Confluence response is missing space.key (page space)");
+  }
+
   const newVersion = actualVersion + 1;
   const pageId = currentPage.id || resolvedId;
   const putResult = await updatePage(cfg.baseUrl, cfg.pat, cfg.insecureTls, {
     pageId,
-    pageType: currentPage.type,
-    title: currentPage.title,
-    spaceKey: currentPage.space.key,
+    pageType,
+    title: pageTitle,
+    spaceKey: pageSpaceKey,
     bodyStorage: newContent,
     versionNumber: newVersion,
     minorEdit,

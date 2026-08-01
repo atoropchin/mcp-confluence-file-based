@@ -653,6 +653,47 @@ test("update_confluence_page blocks write on expectedVersion mismatch", async ()
   }
 });
 
+test("update_confluence_page fails with UpstreamError when Confluence response has no space, and does not call PUT", async () => {
+  let putCalled = false;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-update-nospace-"));
+  const bodyFile = path.join(tmpDir, "body.xhtml");
+  fs.writeFileSync(bodyFile, "<p>new body</p>", "utf8");
+
+  const mock = await startMockServer((req, res) => {
+    if (req.method === "GET") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({
+        id: "1",
+        type: "page",
+        title: "Doc",
+        // space omitted entirely.
+        version: { number: 5 },
+        body: { storage: { value: "<p>old</p>" } },
+      }));
+      return;
+    }
+    if (req.method === "PUT") putCalled = true;
+    res.statusCode = 500;
+    res.end("");
+  });
+
+  try {
+    const out = await handleToolCall("update_confluence_page", {
+      pageId: "1",
+      bodyFile,
+      expectedVersion: 5,
+    }, makeCtx(mock.baseUrl));
+    assert.equal(out.isError, true);
+    assert.equal(out.structuredContent, undefined);
+    assert.equal(readErrorPayload(out).error.code, "UpstreamError");
+    assert.match(readErrorPayload(out).error.message, /space\.key/);
+    assert.equal(putCalled, false);
+  } finally {
+    await mock.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test("update_confluence_page sends expected write payload and returns structuredContent on success", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-update-ok-"));
   const bodyFile = path.join(tmpDir, "body.xhtml");
@@ -782,6 +823,42 @@ test("move_confluence_page blocks write when body.storage.value is missing", asy
     assert.equal(out.structuredContent, undefined);
     assert.equal(readErrorPayload(out).error.code, "UpstreamError");
     assert.match(readErrorPayload(out).error.message, /move aborted|cannot read body/);
+    assert.equal(putCalled, false);
+  } finally {
+    await mock.close();
+  }
+});
+
+test("move_confluence_page fails with UpstreamError when Confluence response has no space, and does not call PUT", async () => {
+  let putCalled = false;
+  const mock = await startMockServer((req, res) => {
+    if (req.method === "GET") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({
+        id: "1",
+        type: "page",
+        title: "Doc",
+        // space omitted entirely.
+        version: { number: 3 },
+        body: { storage: { value: "<p>old</p>" } },
+      }));
+      return;
+    }
+    if (req.method === "PUT") putCalled = true;
+    res.statusCode = 500;
+    res.end("");
+  });
+
+  try {
+    const out = await handleToolCall("move_confluence_page", {
+      pageId: "1",
+      newParentPageId: "9",
+      expectedVersion: 3,
+    }, makeCtx(mock.baseUrl));
+    assert.equal(out.isError, true);
+    assert.equal(out.structuredContent, undefined);
+    assert.equal(readErrorPayload(out).error.code, "UpstreamError");
+    assert.match(readErrorPayload(out).error.message, /space\.key/);
     assert.equal(putCalled, false);
   } finally {
     await mock.close();

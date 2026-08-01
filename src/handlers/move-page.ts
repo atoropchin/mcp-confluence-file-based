@@ -17,7 +17,7 @@ interface ConfluencePage {
   type: string;
   status?: unknown;
   title: string;
-  space: { key: string };
+  space?: { key?: string };
   body?: { storage?: { value?: string } };
   version?: { number?: unknown };
   ancestors?: RestAncestor[];
@@ -88,12 +88,27 @@ export async function handleMoveConfluencePage(
     );
   }
 
+  // Critical fields: the write payload below cannot be built safely without these; an
+  // unguarded access would throw a raw TypeError instead of a clean UpstreamError.
+  const pageType = currentPage.type;
+  if (typeof pageType !== "string" || pageType === "") {
+    return errorResult("UpstreamError", "Confluence response is missing type (page type)");
+  }
+  const pageTitle = currentPage.title;
+  if (typeof pageTitle !== "string" || pageTitle === "") {
+    return errorResult("UpstreamError", "Confluence response is missing title (page title)");
+  }
+  const pageSpaceKey = currentPage.space?.key;
+  if (typeof pageSpaceKey !== "string" || pageSpaceKey === "") {
+    return errorResult("UpstreamError", "Confluence response is missing space.key (page space)");
+  }
+
   const newVersion = actualVersion + 1;
   const movedResult = await movePage(cfg.baseUrl, cfg.pat, cfg.insecureTls, {
     pageId: currentPage.id || pageId,
-    pageType: currentPage.type,
-    title: currentPage.title,
-    spaceKey: currentPage.space.key,
+    pageType,
+    title: pageTitle,
+    spaceKey: pageSpaceKey,
     bodyStorage,
     newParentId,
     versionNumber: newVersion,

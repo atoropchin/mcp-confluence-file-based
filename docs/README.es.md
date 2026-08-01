@@ -68,6 +68,7 @@ Si alguien cambió la página entre los pasos 7 y 13, la comprobación de versi�
 - `CONFLUENCE_PAT` (obligatoria) — Personal Access Token con el que se autentica el servidor.
 - `CONFLUENCE_INSECURE_TLS` — ponla en `true` solo para entornos confiables con TLS autofirmado.
 - `CONFLUENCE_CACHE_DIR` — dónde se cachean localmente los cuerpos de página; trátala como sensible (por defecto, el temporal del sistema).
+- `CONFLUENCE_TEXT_CONTENT_COMPAT` — ponla en `true` solo si tu asistente de IA ve resultados vacíos en llamadas exitosas (clientes MCP antiguos que no leen `structuredContent`).
 - Todas las variables, valores por defecto y ejemplos prácticos: consulta la [referencia de configuración](configuration.md).
 
 ### npx (recomendado)

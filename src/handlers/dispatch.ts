@@ -14,7 +14,7 @@ import { handleCreateConfluencePage } from "./create-page.js";
 import { handleMoveConfluencePage } from "./move-page.js";
 import { errorResult } from "../responses.js";
 import { formatAjvErrors } from "../validation.js";
-import { UpstreamFetchError } from "../confluence-api.js";
+import { publicErrorSnippet, UpstreamFetchError } from "../confluence-api.js";
 import { ToolError, type ToolErrorCode } from "../tool-error.js";
 import type { ToolContext, ToolHandler } from "../app-types.js";
 import type { ToolResult } from "../types.js";
@@ -59,7 +59,7 @@ export async function handleToolCall(
   } catch (e) {
     if (e instanceof ToolError) return errorResult(e.code, e.message);
     if (e instanceof McpError) return errorResult(mcpErrorToToolErrorCode(e), e.message);
-    if (e instanceof UpstreamFetchError) return errorResult("UpstreamError", e.message);
+    if (e instanceof UpstreamFetchError) return errorResult("UpstreamError", publicErrorSnippet(e.message));
     const message = e instanceof Error ? e.message : String(e);
     return errorResult("InternalError", message);
   }

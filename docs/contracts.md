@@ -11,6 +11,8 @@ Every tool call returns JSON only. There are exactly two result shapes:
 
 The old text-formatted responses (`Title:`, `PageId:`, ...) were removed in 2.0.0 and must not be reintroduced.
 
+One exception: this contract applies to tool results, not to protocol-level failures. If the server itself is misconfigured (missing `CONFLUENCE_BASE_URL` or `CONFLUENCE_PAT`), the call fails with a JSON-RPC error at the MCP protocol level instead of either shape above — fix the environment variables and restart the client.
+
 ## Success Contract
 
 On success, `structuredContent` is a flat JSON object matching the tool's `outputSchema`:
