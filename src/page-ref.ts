@@ -1,4 +1,6 @@
 import { URL as NodeURL } from "node:url";
+import { publicErrorSnippet } from "./confluence-api.js";
+import type { ResolveDeps } from "./app-types.js";
 import { firstNonEmpty } from "./env.js";
 import { ToolError } from "./tool-error.js";
 
@@ -9,16 +11,6 @@ export type ParsedPageRef =
 
 interface DisplayResultPage {
   id: string;
-}
-
-interface ResolveDeps {
-  fetchPageJsonByDisplay: (
-    baseUrl: string,
-    spaceKey: string,
-    title: string,
-    pat: string,
-    insecureTls: boolean
-  ) => Promise<{ status: number; text: string; results: unknown[] }>;
 }
 
 function sameOrigin(a: string, b: string): boolean {
@@ -55,7 +47,15 @@ export function parseConfluencePageRef(raw: string, baseUrl: string): ParsedPage
 
   const sp = new NodeURL(`http://x${search}`).searchParams;
   const fromQuery = firstNonEmpty(sp.get("pageId"));
-  if (fromQuery) return { kind: "id", pageId: fromQuery };
+  if (fromQuery) {
+    if (!/^[0-9]+$/.test(fromQuery)) {
+      throw new ToolError(
+        "InvalidParams",
+        `Invalid pageId in pageUrl query string: expected digits only, got ${JSON.stringify(fromQuery)}`
+      );
+    }
+    return { kind: "id", pageId: fromQuery };
+  }
 
   const displayPatterns = [
     /\/display\/([^/]+)\/(.+)$/,
@@ -121,7 +121,7 @@ export async function resolvePageRef(
     insecureTls
   );
   if (status !== 200) {
-    throw new ToolError("UpstreamError", `Error resolving display URL: HTTP ${status}\n\n${text}`);
+    throw new ToolError("UpstreamError", `Error resolving display URL: HTTP ${status}\n\n${publicErrorSnippet(text)}`);
   }
   const pages = results.filter((r): r is DisplayResultPage => Boolean(r && typeof r === "object" && "id" in r));
   if (pages.length === 0) {

@@ -11,6 +11,7 @@ const RETRY_MAX_ATTEMPTS_READ = 3;
 const RETRY_MAX_ATTEMPTS_WRITE = 2;
 const RETRY_BASE_DELAY_MS = 250;
 const RETRY_MAX_DELAY_MS = 2_000;
+const RETRY_AFTER_MAX_DELAY_MS = 15_000;
 const BREAKER_FAILURE_THRESHOLD = 5;
 const BREAKER_OPEN_MS = 30_000;
 
@@ -74,6 +75,22 @@ interface ChildPagesListResponse<T = unknown> {
   pages: T[];
 }
 
+/**
+ * Wraps an upstream-unavailability failure from `fetchConfluence`: either a network-level error
+ * (DNS/connect/timeout/abort — anything thrown by undici itself, as opposed to an HTTP error
+ * status) or the circuit breaker refusing a call because Confluence has been failing repeatedly
+ * for that operation. This is the ONLY error type that dispatch maps to the `UpstreamError`
+ * tool-error code; any other unexpected exception is treated as our own bug (`InternalError`)
+ * rather than blamed on Confluence.
+ */
+export class UpstreamFetchError extends Error {
+  constructor(cause: unknown) {
+    super(formatFetchError(cause).message);
+    this.name = "UpstreamFetchError";
+    this.cause = cause;
+  }
+}
+
 export function formatFetchError(e: unknown): FetchErrorShape {
   let message = e instanceof Error ? e.message : String(e);
   const cause = e instanceof Error ? e.cause : undefined;
@@ -135,6 +152,42 @@ function retryDelayMs(attempt: number): number {
   return Math.min(delay, RETRY_MAX_DELAY_MS);
 }
 
+/**
+ * Parses a `Retry-After` header per RFC 9110 §10.2.3: either a non-negative integer
+ * number of seconds, or an HTTP-date (IMF-fixdate). Returns `undefined` for missing,
+ * malformed, or negative/past values so callers can fall back to exponential backoff.
+ */
+export function parseRetryAfterMs(headerValue: string | null | undefined): number | undefined {
+  if (headerValue === null || headerValue === undefined) return undefined;
+  const trimmed = headerValue.trim();
+  if (!trimmed) return undefined;
+
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : undefined;
+  }
+
+  const dateMs = Date.parse(trimmed);
+  if (Number.isNaN(dateMs)) return undefined;
+  const deltaMs = dateMs - Date.now();
+  return deltaMs >= 0 ? deltaMs : undefined;
+}
+
+/**
+ * Chooses the delay before the next retry attempt. A 429 with a valid `Retry-After`
+ * takes priority over exponential backoff, capped at `RETRY_AFTER_MAX_DELAY_MS` so a
+ * server-requested wait can never stall the tool indefinitely.
+ */
+export function computeRetryDelayMs(attempt: number, status: number, retryAfterHeader?: string | null): number {
+  if (status === 429) {
+    const retryAfterMs = parseRetryAfterMs(retryAfterHeader);
+    if (retryAfterMs !== undefined) {
+      return Math.min(retryAfterMs, RETRY_AFTER_MAX_DELAY_MS);
+    }
+  }
+  return retryDelayMs(attempt);
+}
+
 function shouldRetryStatus(status: number, kind: OperationKind): boolean {
   if (status === 429) return true;
   if (kind === "write") return status === 502 || status === 503 || status === 504;
@@ -163,7 +216,14 @@ function assertBreakerAllows(operation: string): void {
   const now = Date.now();
   const state = getBreaker(operation);
   if (state.openedUntilMs > now) {
-    throw new Error(`Circuit breaker open for ${operation} until ${new Date(state.openedUntilMs).toISOString()}`);
+    // An open breaker means upstream (Confluence) has been failing repeatedly for this
+    // operation, not that our own code is broken: surface it as UpstreamFetchError so dispatch
+    // maps it to UpstreamError, same as any other upstream failure. formatFetchError leaves a
+    // plain Error's message untouched (no `.cause` to append), so the operation/timestamp stay
+    // intact in UpstreamFetchError.message.
+    throw new UpstreamFetchError(
+      new Error(`Circuit breaker open for ${operation} until ${new Date(state.openedUntilMs).toISOString()}`)
+    );
   }
   if (state.openedUntilMs <= now && state.openedUntilMs !== 0) {
     state.openedUntilMs = 0;
@@ -214,12 +274,15 @@ export async function fetchConfluence(
       } as FetchOptions);
 
       if (attempt < maxAttempts && shouldRetryStatus(response.status, kind)) {
-        markBreakerFailure(operation);
+        const retryAfterHeader = response.headers.get("retry-after");
         await response.body?.cancel();
-        await sleep(retryDelayMs(attempt));
+        await sleep(computeRetryDelayMs(attempt, response.status, retryAfterHeader));
         continue;
       }
 
+      // Reached only once per logical fetchConfluence call (final attempt, or a
+      // non-retryable status): the breaker must be marked exactly once here,
+      // not once per retry attempt.
       if (response.status >= 500 || response.status === 429) {
         markBreakerFailure(operation);
       } else {
@@ -227,12 +290,14 @@ export async function fetchConfluence(
       }
       return response;
     } catch (err) {
-      markBreakerFailure(operation);
       if (attempt < maxAttempts && shouldRetryError(err, kind)) {
         await sleep(retryDelayMs(attempt));
         continue;
       }
-      throw err;
+      // All attempts exhausted (or error is non-retryable): mark the breaker
+      // exactly once for this logical call before propagating the error.
+      markBreakerFailure(operation);
+      throw new UpstreamFetchError(err);
     }
   }
 
@@ -473,14 +538,17 @@ export async function searchContent(
   return { status: 200, text: "", results };
 }
 
+/** Paginates `GET .../label` up to `maxTotalPages` items with an exact hard cap (D5, no overshoot). */
 export async function fetchAllPageLabels(
   baseUrl: string,
   pageId: string,
   pat: string,
   insecureTls: boolean,
-  pageLimit = 200
+  pageLimit = 200,
+  maxTotalPages: number
 ): Promise<LabelsListResponse> {
   const limit = Math.min(Math.max(Number(pageLimit) || 200, 1), 500);
+  const hardLimit = Math.max(1, Math.floor(Number(maxTotalPages) || DEFAULT_MAX_TOTAL_PAGES));
   const labels: unknown[] = [];
   let start = 0;
 
@@ -500,8 +568,8 @@ export async function fetchAllPageLabels(
     }
 
     const batch = Array.isArray(data.results) ? data.results : [];
-    labels.push(...batch);
-    if (batch.length < limit) break;
+    labels.push(...capBatch(hardLimit, labels.length, batch));
+    if (batch.length < limit || labels.length >= hardLimit) break;
     start += limit;
   }
 

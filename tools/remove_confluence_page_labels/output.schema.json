@@ -8,22 +8,27 @@
   "properties": {
         "pageId": {
           "type": "string",
-          "pattern": "^[0-9]+$"
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the page the labels were removed from (the resolved input target)."
         },
         "requestedLabels": {
-          "$ref": "#/$defs/labelNames"
+          "$ref": "#/$defs/labelNames",
+          "description": "Label names requested for removal, normalized (trimmed, deduplicated) from the input."
         },
         "removedLabels": {
-          "$ref": "#/$defs/labelNames"
+          "$ref": "#/$defs/labelNames",
+          "description": "Requested label names that were present on the page and were removed by this call."
         },
         "alreadyAbsentLabels": {
-          "$ref": "#/$defs/labelNames"
+          "$ref": "#/$defs/labelNames",
+          "description": "Requested label names that were already absent from the page before this call, skipped as a no-op."
         },
         "labels": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/label"
-          }
+          },
+          "description": "Full set of labels on the page after this call."
         }
   },
   "required": [
@@ -48,18 +53,21 @@
       "properties": {
         "labelId": {
           "type": "string",
-          "pattern": "^[0-9]+$"
+          "pattern": "^[0-9]+$",
+          "description": "Confluence numeric ID of the label. Omitted if Confluence did not return it; labels are addressed by name, not by this id."
         },
         "name": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Label name; the identifier used to add, remove, and match this label."
         },
         "prefix": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Label namespace reported by Confluence, e.g. \"global\", \"my\", \"team\". Omitted if Confluence did not return it."
         }
       },
-      "required": ["labelId", "name", "prefix"]
+      "required": ["name"]
     }
   }
 }

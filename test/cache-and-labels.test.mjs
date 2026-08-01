@@ -6,9 +6,9 @@ import path from "node:path";
 
 import {
   cleanupOldCacheFiles,
-  getAttachmentByteLimit,
-  getBodyFileByteLimit,
   MCP_CACHE_FILE_PREFIX,
+  parseAttachmentByteLimit,
+  parseBodyFileByteLimit,
   readBinaryFile,
   readBodyFromFile,
 } from "../dist/src/cache.js";
@@ -40,10 +40,10 @@ test("readBodyFromFile enforces max body file size with InvalidParams", () => {
   process.env.CONFLUENCE_BODY_FILE_MAX_BYTES = "1024";
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-cache-test-"));
   const file = path.join(dir, "large.xhtml");
-  fs.writeFileSync(file, "x".repeat(getBodyFileByteLimit() + 1), "utf8");
+  fs.writeFileSync(file, "x".repeat(parseBodyFileByteLimit(process.env.CONFLUENCE_BODY_FILE_MAX_BYTES) + 1), "utf8");
   try {
     assert.throws(
-      () => readBodyFromFile(file, getBodyFileByteLimit()),
+      () => readBodyFromFile(file, parseBodyFileByteLimit(process.env.CONFLUENCE_BODY_FILE_MAX_BYTES)),
       (err) => err instanceof ToolError && err.code === "InvalidParams" && /too large/.test(err.message)
     );
   } finally {
@@ -112,17 +112,17 @@ test("readBinaryFile reports a missing file as FileError", () => {
   }
 });
 
-test("getAttachmentByteLimit defaults to 5 MiB when unset, zero, or invalid (D9)", () => {
+test("parseAttachmentByteLimit defaults to 5 MiB when unset, zero, or invalid (D9)", () => {
   const previous = process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES;
   try {
     delete process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES;
-    assert.equal(getAttachmentByteLimit(), 5_242_880);
+    assert.equal(parseAttachmentByteLimit(process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES), 5_242_880);
     process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES = "0";
-    assert.equal(getAttachmentByteLimit(), 5_242_880);
+    assert.equal(parseAttachmentByteLimit(process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES), 5_242_880);
     process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES = "not-a-number";
-    assert.equal(getAttachmentByteLimit(), 5_242_880);
+    assert.equal(parseAttachmentByteLimit(process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES), 5_242_880);
     process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES = "1024";
-    assert.equal(getAttachmentByteLimit(), 1024);
+    assert.equal(parseAttachmentByteLimit(process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES), 1024);
   } finally {
     if (previous === undefined) delete process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES;
     else process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES = previous;

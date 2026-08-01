@@ -43,15 +43,16 @@ function readDescriptorTools(dir) {
   });
 }
 
+// Sections must exist in every README translation in this order. All four
+// READMEs share the same structure: intro, Example Workflow, Tools, Quick
+// Start (with ENV / npx / local-run subsections), Security, Documentation.
 const sectionOrderMatchers = [
-  /##\s+(Main Workflow|Основной сценарий работы|Flujo principal|主要工作流)/,
-  /##\s+(Why Storage XHTML in a File|Почему storage XHTML хранится в файле|Por qué storage XHTML en un archivo|为什么将 storage XHTML 放在文件中)/,
+  /##\s+(Example Workflow|Пример работы|Flujo de ejemplo|示例工作流)/,
   /##\s+(Tools|Инструменты|Herramientas|工具)/,
-  /##\s+(Runtime Configuration \(ENV\)|Конфигурация(?:\s+в\s+времени\s+выполнения)?(?:\s*\(ENV\))?|Configuración en tiempo de ejecución \(ENV\)|运行时配置 \(ENV\))/,
-  /##\s+(Client Setup|Подключение к клиентам|Configuración del cliente|客户端配置)/,
-  /###\s+(npx \(recommended\)|npx \(рекомендуется\)|Использование через npx \(рекомендуется\)|npx \(recomendado\)|npx（推荐）)/,
+  /##\s+(Quick Start|Быстрый старт|Inicio rápido|快速开始)/,
+  /###\s+(Runtime Configuration \(ENV\)|Configuración en tiempo de ejecución \(ENV\)|运行时配置 \(ENV\))/,
+  /###\s+(npx \(recommended\)|npx \(рекомендуется\)|npx \(recomendado\)|npx（推荐）)/,
   /###\s+(Local run from sources|Локальный запуск из исходников|Ejecución local desde fuentes|从源码本地运行)/,
-  /##\s+(Architecture|Архитектура|Arquitectura|架构)/,
   /##\s+(Security Considerations|Безопасность|Consideraciones de seguridad|安全注意事项)/,
   /##\s+(Documentation|Документация|Documentación|文档)/,
 ];

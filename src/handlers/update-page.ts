@@ -1,6 +1,6 @@
 import { readBodyFromFile } from "../cache.js";
-import { fetchPageJsonById, formatFetchError, publicErrorSnippet, updatePage } from "../confluence-api.js";
-import { structuredError, structuredSuccess } from "../responses.js";
+import { fetchPageJsonById, publicErrorSnippet, updatePage } from "../confluence-api.js";
+import { errorResult, structuredSuccess } from "../responses.js";
 import { resolvePageIdFromArgs } from "../page-ref.js";
 import { buildVersionMismatchError, parseExpectedVersion } from "../version-policy.js";
 import { buildPageUiUrl } from "../links.js";
@@ -15,8 +15,26 @@ interface ConfluencePage {
   status?: string;
   title: string;
   space: { key: string };
-  version?: { number?: number; minorEdit?: boolean; message?: string; when?: string };
-  _links?: { webui?: string };
+  version?: { number?: unknown; minorEdit?: unknown; message?: unknown; when?: unknown };
+  _links?: { webui?: unknown };
+}
+
+/** Decorative/metadata fields are only included when Confluence actually returned them; we never fabricate a value. */
+function optionalString(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+/**
+ * Same as optionalString, but for fields constrained by a non-empty format (e.g. `format: date-time`
+ * in the output schema): an empty string from Confluence is treated as "not returned" rather than a
+ * value to pass through, since "" would fail the format check and blow up output validation.
+ */
+function optionalNonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+function optionalBoolean(value: unknown): boolean | undefined {
+  return typeof value === "boolean" ? value : undefined;
 }
 
 export async function handleUpdateConfluencePage(
@@ -34,60 +52,74 @@ export async function handleUpdateConfluencePage(
   const versionComment = firstNonEmpty(args?.versionComment);
   const newContent = readBodyFromFile(bodyFile, cfg.bodyFileMaxBytes);
 
-  try {
-    const { resolvedId, firstResult } = await resolvePageIdFromArgs(args, cfg.baseUrl, cfg.pat, cfg.insecureTls, resolveDeps);
+  const { resolvedId, firstResult } = await resolvePageIdFromArgs(args, cfg.baseUrl, cfg.pat, cfg.insecureTls, resolveDeps);
 
-    let currentPage = (firstResult as unknown as ConfluencePage) ?? null;
-    if (!currentPage) {
-      const { status, text, json } = await fetchPageJsonById(cfg.baseUrl, resolvedId, cfg.pat, cfg.insecureTls);
-      if (status !== 200 || !json) {
-        return structuredError("UpstreamError", `Failed to fetch current page state: HTTP ${status}\n\n${text}`);
-      }
-      currentPage = json as ConfluencePage;
-    }
-
-    const actualVersion = currentPage.version?.number ?? 0;
-    if (actualVersion !== expectedVersion) {
-      return structuredError("VersionMismatch", buildVersionMismatchError(expectedVersion, actualVersion));
-    }
-
-    const newVersion = actualVersion + 1;
-    const pageId = currentPage.id || resolvedId;
-    const putResult = await updatePage(cfg.baseUrl, cfg.pat, cfg.insecureTls, {
-      pageId,
-      pageType: currentPage.type,
-      title: currentPage.title,
-      spaceKey: currentPage.space.key,
-      bodyStorage: newContent,
-      versionNumber: newVersion,
-      minorEdit,
-      versionMessage: versionComment || "",
-    });
-    if (putResult.status !== 200 || !putResult.json) {
-      return structuredError(
+  let currentPage = (firstResult as unknown as ConfluencePage) ?? null;
+  if (!currentPage) {
+    const { status, text, json } = await fetchPageJsonById(cfg.baseUrl, resolvedId, cfg.pat, cfg.insecureTls);
+    if (status !== 200 || !json) {
+      return errorResult(
         "UpstreamError",
-        `Failed to update page: HTTP ${putResult.status}\n\nUpstream details: ${publicErrorSnippet(putResult.text)}`
+        `Failed to fetch current page state: HTTP ${status}\n\n${publicErrorSnippet(text)}`
       );
     }
-
-    const resData = putResult.json as ConfluencePage;
-    const link = buildPageUiUrl(cfg.baseUrl, String(resData._links?.webui ?? ""), String(pageId));
-
-    return structuredSuccess({
-      pageId: String(pageId),
-      title: String(resData.title ?? currentPage.title ?? ""),
-      type: String(resData.type ?? currentPage.type ?? ""),
-      status: String(resData.status ?? ""),
-      spaceKey: String(resData.space?.key ?? currentPage.space.key ?? ""),
-      currentVersion: actualVersion,
-      version: Number(resData.version?.number ?? newVersion),
-      minorEdit: Boolean(resData.version?.minorEdit ?? minorEdit),
-      versionMessage: String(resData.version?.message ?? versionComment ?? ""),
-      versionWhen: String(resData.version?.when ?? ""),
-      link,
-    });
-  } catch (e) {
-    if (e instanceof ToolError) throw e;
-    return structuredError("UpstreamError", `Update error: ${formatFetchError(e).message}`);
+    currentPage = json as ConfluencePage;
   }
+
+  // Critical field: without a real current version, the expectedVersion comparison below would
+  // be meaningless (and could misreport a version mismatch instead of the real problem).
+  const actualVersionRaw = currentPage.version?.number;
+  if (typeof actualVersionRaw !== "number" || !Number.isFinite(actualVersionRaw) || actualVersionRaw < 1) {
+    return errorResult("UpstreamError", "Confluence response is missing version.number (page version)");
+  }
+  const actualVersion = actualVersionRaw;
+  if (actualVersion !== expectedVersion) {
+    return errorResult("VersionMismatch", buildVersionMismatchError(expectedVersion, actualVersion));
+  }
+
+  const newVersion = actualVersion + 1;
+  const pageId = currentPage.id || resolvedId;
+  const putResult = await updatePage(cfg.baseUrl, cfg.pat, cfg.insecureTls, {
+    pageId,
+    pageType: currentPage.type,
+    title: currentPage.title,
+    spaceKey: currentPage.space.key,
+    bodyStorage: newContent,
+    versionNumber: newVersion,
+    minorEdit,
+    versionMessage: versionComment || "",
+  });
+  if (putResult.status !== 200 || !putResult.json) {
+    return errorResult(
+      "UpstreamError",
+      `Failed to update page: HTTP ${putResult.status}\n\nUpstream details: ${publicErrorSnippet(putResult.text)}`
+    );
+  }
+
+  const resData = putResult.json as ConfluencePage;
+  // The PUT response to a write can be truncated (no expand), so link/pageId/version are derived
+  // from values we already know are correct (the request we just sent successfully), not from resData.
+  const link = buildPageUiUrl(cfg.baseUrl, String(resData._links?.webui ?? ""), String(pageId));
+
+  const title = optionalString(resData.title);
+  const type = optionalString(resData.type);
+  const status = optionalString(resData.status);
+  const spaceKey = optionalString(resData.space?.key);
+  const versionMinorEdit = optionalBoolean(resData.version?.minorEdit);
+  const versionMessage = optionalString(resData.version?.message);
+  const versionWhen = optionalNonEmptyString(resData.version?.when);
+
+  return structuredSuccess({
+    pageId: String(pageId),
+    currentVersion: actualVersion,
+    version: newVersion,
+    ...(title !== undefined ? { title } : {}),
+    ...(type !== undefined ? { type } : {}),
+    ...(status !== undefined ? { status } : {}),
+    ...(spaceKey !== undefined ? { spaceKey } : {}),
+    ...(versionMinorEdit !== undefined ? { minorEdit: versionMinorEdit } : {}),
+    ...(versionMessage !== undefined ? { versionMessage } : {}),
+    ...(versionWhen !== undefined ? { versionWhen } : {}),
+    link,
+  });
 }

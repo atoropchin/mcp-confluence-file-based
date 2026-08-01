@@ -8,10 +8,12 @@
   "properties": {
         "pageId": {
           "type": "string",
-          "pattern": "^[0-9]+$"
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the page the attachment was uploaded to (the resolved input target)."
         },
         "attachment": {
-          "$ref": "#/$defs/attachment"
+          "$ref": "#/$defs/attachment",
+          "description": "Metadata for the created attachment, or the new version of an existing attachment with the same filename."
         }
   },
   "required": ["pageId", "attachment"],
@@ -22,41 +24,42 @@
       "properties": {
         "attachmentId": {
           "type": "string",
-          "pattern": "^[0-9]+$"
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the attachment; the canonical identifier for uploading a new version of this attachment."
         },
         "filename": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Original filename of the attachment. Omitted if Confluence did not return it."
         },
         "mediaType": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "MIME media type of the attachment, e.g. \"image/png\". Omitted if Confluence did not return it."
         },
         "fileSize": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Size of the attachment in bytes. Omitted if Confluence did not return it."
         },
         "version": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "description": "Version number of the attachment after this upload. Omitted if Confluence did not return it."
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "description": "Timestamp (ISO 8601) when the attachment was originally created. Omitted if Confluence did not return it."
         },
         "updatedAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "description": "Timestamp (ISO 8601) when this uploaded version was saved. Omitted if Confluence did not return it."
         }
       },
       "required": [
-        "attachmentId",
-        "filename",
-        "mediaType",
-        "fileSize",
-        "version",
-        "createdAt",
-        "updatedAt"
+        "attachmentId"
       ]
     }
   }

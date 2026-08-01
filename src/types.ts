@@ -2,6 +2,7 @@ export interface RuntimeConfig {
   baseUrl: string;
   pat: string;
   insecureTls: boolean;
+  textContentCompat: boolean;
   cacheDir: string;
   cacheCleanupIntervalMs: number;
   bodyFileMaxBytes: number;
@@ -23,13 +24,6 @@ export interface ToolSuccessResult {
 export interface ToolErrorResult {
   content: ToolTextContent[];
   isError: true;
-  structuredContent: Record<string, unknown>;
 }
 
 export type ToolResult = ToolSuccessResult | ToolErrorResult;
-
-export interface ErrorEnvelope {
-  code?: string;
-  message: string;
-  details?: unknown;
-}

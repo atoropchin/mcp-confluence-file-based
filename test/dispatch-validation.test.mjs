@@ -12,6 +12,7 @@ import addFormatsModule from "ajv-formats";
 import { handleToolCall } from "../dist/src/handlers/dispatch.js";
 import { loadToolDescriptors } from "../dist/src/tools.js";
 import { compileToolValidators } from "../dist/src/validation.js";
+import { readErrorPayload } from "./helpers.mjs";
 
 const addFormats = addFormatsModule.default ?? addFormatsModule;
 
@@ -41,6 +42,7 @@ function makeCtx(baseUrl, overrides = {}) {
       baseUrl,
       pat: "PAT",
       insecureTls: false,
+      textContentCompat: overrides.textContentCompat ?? false,
       cacheDir: overrides.cacheDir ?? path.join(os.tmpdir(), "mcp-confluence-dispatch-tests"),
       bodyFileMaxBytes: 0,
       maxTotalPages: 5000,
@@ -81,8 +83,8 @@ test("unknown field in args is rejected as InvalidParams before any Confluence r
       makeCtx(mock.baseUrl)
     );
     assert.equal(out.isError, true);
-    assert.deepEqual(out.content, []);
-    assert.equal(out.structuredContent.error.code, "InvalidParams");
+    assert.equal(out.structuredContent, undefined);
+    assert.equal(readErrorPayload(out).error.code, "InvalidParams");
     assert.equal(requestCount, 0, "Confluence must not be contacted when input validation fails");
   } finally {
     await mock.close();
@@ -92,7 +94,8 @@ test("unknown field in args is rejected as InvalidParams before any Confluence r
 test("missing pageId and pageUrl is rejected as InvalidParams", async () => {
   const out = await handleToolCall("get_confluence_page", {}, makeCtx("http://127.0.0.1:1"));
   assert.equal(out.isError, true);
-  assert.equal(out.structuredContent.error.code, "InvalidParams");
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
 });
 
 test("wrong argument type (expectedVersion as a string) is rejected as InvalidParams", async () => {
@@ -102,7 +105,8 @@ test("wrong argument type (expectedVersion as a string) is rejected as InvalidPa
     makeCtx("http://127.0.0.1:1")
   );
   assert.equal(out.isError, true);
-  assert.equal(out.structuredContent.error.code, "InvalidParams");
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
 });
 
 test("happy-path get_confluence_page structuredContent satisfies its output schema", async () => {
@@ -134,10 +138,58 @@ test("happy-path get_confluence_page structuredContent satisfies its output sche
   }
 });
 
+test("textContentCompat=true: successful result also carries a serialized JSON text block, structuredContent unchanged", async () => {
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-dispatch-compat-"));
+  const mock = await startMockServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({
+      id: "77",
+      type: "page",
+      status: "current",
+      title: "Compat Path",
+      space: { key: "DOC", name: "Documentation" },
+      version: { number: 3, minorEdit: false, message: "initial", when: "2026-08-01T00:00:00.000Z" },
+      history: { createdDate: "2026-07-01T00:00:00.000Z" },
+      ancestors: [{ id: "1", title: "Root" }],
+      body: { storage: { value: "<p>hello</p>" } },
+    }));
+  });
+
+  try {
+    const out = await handleToolCall(
+      "get_confluence_page",
+      { pageId: "77" },
+      makeCtx(mock.baseUrl, { cacheDir, textContentCompat: true })
+    );
+    assert.equal(out.isError, undefined);
+    assert.equal(out.content.length, 1);
+    assert.equal(out.content[0].type, "text");
+    assert.deepEqual(JSON.parse(out.content[0].text), out.structuredContent);
+    assert.ok(out.structuredContent, "structuredContent must still be present with compat enabled");
+    validateAgainstOutputSchema("get_confluence_page", out.structuredContent);
+  } finally {
+    await mock.close();
+    fs.rmSync(cacheDir, { recursive: true, force: true });
+  }
+});
+
+test("textContentCompat=true: error result shape is unchanged (isError, no structuredContent)", async () => {
+  const out = await handleToolCall(
+    "get_confluence_page",
+    {},
+    makeCtx("http://127.0.0.1:1", { textContentCompat: true })
+  );
+  assert.equal(out.isError, true);
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(out.content.length, 1);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
+});
+
 test("missing pageId and pageUrl for list_confluence_child_pages is rejected as InvalidParams", async () => {
   const out = await handleToolCall("list_confluence_child_pages", {}, makeCtx("http://127.0.0.1:1"));
   assert.equal(out.isError, true);
-  assert.equal(out.structuredContent.error.code, "InvalidParams");
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
 });
 
 test("happy-path list_confluence_child_pages structuredContent satisfies its output schema", async () => {
@@ -170,7 +222,8 @@ test("happy-path list_confluence_child_pages structuredContent satisfies its out
 test("missing pageId and pageUrl for list_confluence_page_labels is rejected as InvalidParams", async () => {
   const out = await handleToolCall("list_confluence_page_labels", {}, makeCtx("http://127.0.0.1:1"));
   assert.equal(out.isError, true);
-  assert.equal(out.structuredContent.error.code, "InvalidParams");
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
 });
 
 test("happy-path list_confluence_page_labels structuredContent satisfies its output schema", async () => {
@@ -192,7 +245,8 @@ test("happy-path list_confluence_page_labels structuredContent satisfies its out
 test("missing labels for add_confluence_page_labels is rejected as InvalidParams", async () => {
   const out = await handleToolCall("add_confluence_page_labels", { pageId: "42" }, makeCtx("http://127.0.0.1:1"));
   assert.equal(out.isError, true);
-  assert.equal(out.structuredContent.error.code, "InvalidParams");
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
 });
 
 test("happy-path add_confluence_page_labels structuredContent satisfies its output schema", async () => {
@@ -228,7 +282,8 @@ test("happy-path add_confluence_page_labels structuredContent satisfies its outp
 test("missing labels for remove_confluence_page_labels is rejected as InvalidParams", async () => {
   const out = await handleToolCall("remove_confluence_page_labels", { pageId: "42" }, makeCtx("http://127.0.0.1:1"));
   assert.equal(out.isError, true);
-  assert.equal(out.structuredContent.error.code, "InvalidParams");
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
 });
 
 test("happy-path remove_confluence_page_labels structuredContent satisfies its output schema", async () => {
@@ -268,7 +323,8 @@ test("missing bodyFile for update_confluence_page is rejected as InvalidParams",
     makeCtx("http://127.0.0.1:1")
   );
   assert.equal(out.isError, true);
-  assert.equal(out.structuredContent.error.code, "InvalidParams");
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
 });
 
 test("happy-path update_confluence_page structuredContent satisfies its output schema", async () => {
@@ -329,7 +385,8 @@ test("missing expectedVersion for move_confluence_page is rejected as InvalidPar
     makeCtx("http://127.0.0.1:1")
   );
   assert.equal(out.isError, true);
-  assert.equal(out.structuredContent.error.code, "InvalidParams");
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
 });
 
 test("happy-path move_confluence_page structuredContent satisfies its output schema", async () => {
@@ -388,7 +445,8 @@ test("missing title for create_confluence_page is rejected as InvalidParams", as
       makeCtx("http://127.0.0.1:1")
     );
     assert.equal(out.isError, true);
-    assert.equal(out.structuredContent.error.code, "InvalidParams");
+    assert.equal(out.structuredContent, undefined);
+    assert.equal(readErrorPayload(out).error.code, "InvalidParams");
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -397,7 +455,8 @@ test("missing title for create_confluence_page is rejected as InvalidParams", as
 test("list_confluence_pages: only spaceKey without a limiting filter is rejected as InvalidParams", async () => {
   const out = await handleToolCall("list_confluence_pages", { spaceKey: "DOCS" }, makeCtx("http://127.0.0.1:1"));
   assert.equal(out.isError, true);
-  assert.equal(out.structuredContent.error.code, "InvalidParams");
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
 });
 
 test("list_confluence_pages: parentId and ancestorId together are rejected as InvalidParams", async () => {
@@ -407,7 +466,8 @@ test("list_confluence_pages: parentId and ancestorId together are rejected as In
     makeCtx("http://127.0.0.1:1")
   );
   assert.equal(out.isError, true);
-  assert.equal(out.structuredContent.error.code, "InvalidParams");
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
 });
 
 test("list_confluence_pages: modifiedFrom >= modifiedTo is rejected as InvalidParams", async () => {
@@ -417,7 +477,8 @@ test("list_confluence_pages: modifiedFrom >= modifiedTo is rejected as InvalidPa
     makeCtx("http://127.0.0.1:1")
   );
   assert.equal(out.isError, true);
-  assert.equal(out.structuredContent.error.code, "InvalidParams");
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
 });
 
 test("list_confluence_pages: raw cql is rejected as an unknown field (InvalidParams)", async () => {
@@ -427,7 +488,8 @@ test("list_confluence_pages: raw cql is rejected as an unknown field (InvalidPar
     makeCtx("http://127.0.0.1:1")
   );
   assert.equal(out.isError, true);
-  assert.equal(out.structuredContent.error.code, "InvalidParams");
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
 });
 
 test("list_confluence_pages: client-supplied expand is rejected as an unknown field (InvalidParams)", async () => {
@@ -437,7 +499,19 @@ test("list_confluence_pages: client-supplied expand is rejected as an unknown fi
     makeCtx("http://127.0.0.1:1")
   );
   assert.equal(out.isError, true);
-  assert.equal(out.structuredContent.error.code, "InvalidParams");
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
+});
+
+test("list_confluence_pages: the renamed-away limit field is rejected as an unknown field (InvalidParams)", async () => {
+  const out = await handleToolCall(
+    "list_confluence_pages",
+    { spaceKey: "DOCS", label: "x", limit: 10 },
+    makeCtx("http://127.0.0.1:1")
+  );
+  assert.equal(out.isError, true);
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
 });
 
 test("happy-path list_confluence_pages structuredContent satisfies its output schema", async () => {
@@ -533,7 +607,8 @@ test("happy-path create_confluence_page structuredContent satisfies its output s
 test("missing pageId and pageUrl for list_confluence_page_attachments is rejected as InvalidParams", async () => {
   const out = await handleToolCall("list_confluence_page_attachments", {}, makeCtx("http://127.0.0.1:1"));
   assert.equal(out.isError, true);
-  assert.equal(out.structuredContent.error.code, "InvalidParams");
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
 });
 
 test("happy-path list_confluence_page_attachments structuredContent satisfies its output schema", async () => {
@@ -614,6 +689,65 @@ test("list_confluence_page_attachments never returns more than the exact hard ca
   }
 });
 
+test("list_confluence_page_attachments omits optional metadata fields that Confluence did not return, without failing", async () => {
+  const mock = await startMockServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({
+      results: [{
+        id: "900",
+        // history/version present so the id-based follow-up fetch (R3) is not triggered;
+        // title, metadata.mediaType and extensions.fileSize are missing (truncated REST response).
+        version: { number: 3, when: "2026-08-01T00:00:00.000Z" },
+        history: { createdDate: "2026-07-01T00:00:00.000Z" },
+      }],
+    }));
+  });
+
+  try {
+    const out = await handleToolCall("list_confluence_page_attachments", { pageId: "42" }, makeCtx(mock.baseUrl));
+    assert.equal(out.isError, undefined);
+    assert.equal(out.structuredContent.attachmentCount, 1);
+    const [attachment] = out.structuredContent.attachments;
+    assert.equal(attachment.attachmentId, "900");
+    assert.equal(attachment.version, 3);
+    for (const key of ["filename", "mediaType", "fileSize"]) {
+      assert.equal(key in attachment, false, `${key} must be omitted, not stubbed, when Confluence does not return it`);
+    }
+    validateAgainstOutputSchema("list_confluence_page_attachments", out.structuredContent);
+  } finally {
+    await mock.close();
+  }
+});
+
+test("list_confluence_page_attachments drops a result item that has no REST id, without failing the whole list", async () => {
+  const mock = await startMockServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({
+      results: [
+        { title: "No id" },
+        {
+          id: "901",
+          title: "Has id",
+          metadata: { mediaType: "text/plain" },
+          extensions: { fileSize: 10 },
+          version: { number: 1, when: "2026-08-01T00:00:00.000Z" },
+          history: { createdDate: "2026-07-01T00:00:00.000Z" },
+        },
+      ],
+    }));
+  });
+
+  try {
+    const out = await handleToolCall("list_confluence_page_attachments", { pageId: "42" }, makeCtx(mock.baseUrl));
+    assert.equal(out.isError, undefined);
+    assert.equal(out.structuredContent.attachmentCount, 1);
+    assert.deepEqual(out.structuredContent.attachments.map((a) => a.attachmentId), ["901"]);
+    validateAgainstOutputSchema("list_confluence_page_attachments", out.structuredContent);
+  } finally {
+    await mock.close();
+  }
+});
+
 test("missing filePath for upload_confluence_page_attachment is rejected as InvalidParams", async () => {
   const out = await handleToolCall(
     "upload_confluence_page_attachment",
@@ -621,7 +755,8 @@ test("missing filePath for upload_confluence_page_attachment is rejected as Inva
     makeCtx("http://127.0.0.1:1")
   );
   assert.equal(out.isError, true);
-  assert.equal(out.structuredContent.error.code, "InvalidParams");
+  assert.equal(out.structuredContent, undefined);
+  assert.equal(readErrorPayload(out).error.code, "InvalidParams");
 });
 
 test("upload_confluence_page_attachment reports a missing local file as FileError before contacting Confluence", async () => {
@@ -634,7 +769,8 @@ test("upload_confluence_page_attachment reports a missing local file as FileErro
       makeCtx("http://127.0.0.1:1")
     );
     assert.equal(out.isError, true);
-    assert.equal(out.structuredContent.error.code, "FileError");
+    assert.equal(out.structuredContent, undefined);
+    assert.equal(readErrorPayload(out).error.code, "FileError");
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -658,7 +794,8 @@ test("upload_confluence_page_attachment rejects a file over CONFLUENCE_ATTACHMEN
       makeCtx(mock.baseUrl, { attachmentMaxBytes: 1024 })
     );
     assert.equal(out.isError, true);
-    assert.equal(out.structuredContent.error.code, "InvalidParams");
+    assert.equal(out.structuredContent, undefined);
+    assert.equal(readErrorPayload(out).error.code, "InvalidParams");
     assert.equal(requestCount, 0, "Confluence must not be contacted when the file exceeds the byte limit");
   } finally {
     await mock.close();
@@ -716,6 +853,46 @@ test("upload_confluence_page_attachment creates a new attachment when no filenam
     assert.equal(sawCreatePost, true, "must POST to the create endpoint, not /data");
     assert.equal(out.structuredContent.attachment.attachmentId, "700");
     validateAgainstOutputSchema("upload_confluence_page_attachment", out.structuredContent);
+  } finally {
+    await mock.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("upload_confluence_page_attachment fails with UpstreamError when the Confluence response is missing id", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-dispatch-upload-noid-"));
+  const filePath = path.join(tmpDir, "report.txt");
+  fs.writeFileSync(filePath, "report contents", "utf8");
+
+  const mock = await startMockServer(async (req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (req.method === "GET" && url.pathname === "/rest/api/content/42/child/attachment") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ results: [] }));
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/rest/api/content/42/child/attachment") {
+      res.statusCode = 201;
+      res.setHeader("content-type", "application/json");
+      // Confluence response is missing "id" (critical, unaddressable attachment record).
+      res.end(JSON.stringify({ results: [{ title: "report.txt" }] }));
+      return;
+    }
+    res.statusCode = 500;
+    res.end("");
+  });
+
+  try {
+    const out = await handleToolCall(
+      "upload_confluence_page_attachment",
+      { pageId: "42", filePath },
+      makeCtx(mock.baseUrl)
+    );
+    assert.equal(out.isError, true);
+    assert.equal(out.structuredContent, undefined);
+    const payload = readErrorPayload(out);
+    assert.equal(payload.error.code, "UpstreamError");
+    assert.match(payload.error.message, /id/i);
   } finally {
     await mock.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -808,10 +985,37 @@ test("upload_confluence_page_attachment rejects ambiguous filename matches with 
       makeCtx(mock.baseUrl)
     );
     assert.equal(out.isError, true);
-    assert.equal(out.structuredContent.error.code, "UpstreamError");
+    assert.equal(out.structuredContent, undefined);
+    assert.equal(readErrorPayload(out).error.code, "UpstreamError");
     assert.equal(sawWrite, false, "must not upload when the existing filename match is ambiguous");
   } finally {
     await mock.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("a genuine network failure (unreachable host) surfaces as UpstreamError with a meaningful message", async () => {
+  const out = await handleToolCall("get_confluence_page", { pageId: "42" }, makeCtx("http://127.0.0.1:1"));
+  assert.equal(out.isError, true);
+  assert.equal(out.structuredContent, undefined);
+  const payload = readErrorPayload(out);
+  assert.equal(payload.error.code, "UpstreamError");
+  assert.ok(payload.error.message.length > 0, "message must not be empty");
+  assert.doesNotMatch(payload.error.message, /^\s*$/);
+});
+
+test("a non-network bug thrown by a handler's dependency surfaces as InternalError, not UpstreamError", async () => {
+  const ctx = makeCtx("http://127.0.0.1:1");
+  ctx.resolveDeps.fetchPageJsonByDisplay = async () => {
+    // Simulates a programming bug unrelated to the network (e.g. a TypeError from our own
+    // code), which must never be mislabeled as an upstream Confluence failure.
+    throw new TypeError("boom: simulated bug unrelated to the network");
+  };
+
+  const out = await handleToolCall("get_confluence_page", { pageUrl: "/display/DOCS/Some+Page" }, ctx);
+  assert.equal(out.isError, true);
+  assert.equal(out.structuredContent, undefined);
+  const payload = readErrorPayload(out);
+  assert.equal(payload.error.code, "InternalError");
+  assert.match(payload.error.message, /boom/);
 });

@@ -58,12 +58,12 @@
       "default": "page",
       "description": "Confluence content type."
     },
-    "limit": {
+    "pageSize": {
       "type": "integer",
       "minimum": 1,
       "maximum": 250,
       "default": 50,
-      "description": "Confluence REST page size per request."
+      "description": "Confluence REST pagination batch size per request. This is not a cap on the total number of results; the overall result cap is controlled by server configuration (CONFLUENCE_MAX_TOTAL_PAGES)."
     }
   },
   "required": ["spaceKey"],

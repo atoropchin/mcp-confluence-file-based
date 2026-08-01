@@ -11,12 +11,35 @@ export interface RestAttachmentRecord {
 
 export interface MappedAttachment {
   attachmentId: string;
-  filename: string;
-  mediaType: string;
-  fileSize: number;
-  version: number;
-  createdAt: string;
-  updatedAt: string;
+  filename?: string;
+  mediaType?: string;
+  fileSize?: number;
+  version?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/** Decorative/metadata fields are only included when Confluence actually returned them; we never fabricate a value. */
+function optionalString(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+/**
+ * Same as optionalString, but for fields constrained by a non-empty format (e.g. `format: date-time`
+ * or `minLength: 1` in the output schema): an empty string from Confluence is treated as "not
+ * returned" rather than a value to pass through, since "" would fail the format/length check and
+ * blow up output validation.
+ */
+function optionalNonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+function optionalPositiveInteger(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 1 ? Math.trunc(value) : undefined;
+}
+
+function optionalNonNegativeInteger(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : undefined;
 }
 
 /**
@@ -43,31 +66,45 @@ function hasHistoryAndVersion(record: RestAttachmentRecord): boolean {
  * Maps a raw REST attachment record to the tool-facing `Attachment` metadata contract. If the
  * record is missing `history`/`version` (seen on some upload responses, R3), performs a
  * follow-up GET with `expand=history,version` before mapping.
+ *
+ * Critical field: `attachmentId` is what other calls (e.g. new-version upload) address the
+ * attachment by, so a record without a usable id returns `null` instead of a stubbed id; callers
+ * decide whether that means dropping the item (list) or failing the call (upload).
  */
 export async function mapAttachmentRecord(
   baseUrl: string,
   pat: string,
   insecureTls: boolean,
   record: RestAttachmentRecord
-): Promise<MappedAttachment> {
+): Promise<MappedAttachment | null> {
   let resolved = record;
   if (!hasHistoryAndVersion(resolved)) {
-    const attachmentId = String(resolved.id ?? "");
-    if (attachmentId) {
-      const followUp = await fetchAttachmentById(baseUrl, attachmentId, pat, insecureTls);
+    const initialId = optionalString(resolved.id);
+    if (initialId !== undefined) {
+      const followUp = await fetchAttachmentById(baseUrl, initialId, pat, insecureTls);
       if (followUp.status === 200 && followUp.json) {
         resolved = followUp.json as RestAttachmentRecord;
       }
     }
   }
 
+  const attachmentId = optionalString(resolved.id);
+  if (attachmentId === undefined) return null;
+
+  const filename = optionalNonEmptyString(resolved.title);
+  const mediaType = optionalNonEmptyString(resolved.metadata?.mediaType);
+  const fileSize = optionalNonNegativeInteger(resolved.extensions?.fileSize);
+  const version = optionalPositiveInteger(resolved.version?.number);
+  const createdAt = optionalNonEmptyString(resolved.history?.createdDate);
+  const updatedAt = optionalNonEmptyString(resolved.version?.when);
+
   return {
-    attachmentId: String(resolved.id ?? ""),
-    filename: String(resolved.title ?? ""),
-    mediaType: String(resolved.metadata?.mediaType ?? ""),
-    fileSize: Number(resolved.extensions?.fileSize ?? 0),
-    version: Number(resolved.version?.number ?? 1),
-    createdAt: String(resolved.history?.createdDate ?? ""),
-    updatedAt: String(resolved.version?.when ?? ""),
+    attachmentId,
+    ...(filename !== undefined ? { filename } : {}),
+    ...(mediaType !== undefined ? { mediaType } : {}),
+    ...(fileSize !== undefined ? { fileSize } : {}),
+    ...(version !== undefined ? { version } : {}),
+    ...(createdAt !== undefined ? { createdAt } : {}),
+    ...(updatedAt !== undefined ? { updatedAt } : {}),
   };
 }

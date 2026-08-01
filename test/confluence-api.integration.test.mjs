@@ -17,7 +17,83 @@ import {
   fetchAttachmentById,
   uploadAttachment,
   uploadAttachmentVersion,
+  fetchConfluence,
+  parseRetryAfterMs,
+  computeRetryDelayMs,
+  UpstreamFetchError,
 } from "../dist/src/confluence-api.js";
+
+// Must match BREAKER_FAILURE_THRESHOLD in src/confluence-api.ts.
+const BREAKER_FAILURE_THRESHOLD = 5;
+
+/**
+ * Runs one logical fetchConfluence call (write kind, so only a single retry
+ * happens: 2 attempts total) against a mock server that returns 503 on every
+ * attempt, and asserts the call exhausts both attempts without throwing
+ * (fetchConfluence only throws on network errors, not on HTTP error status).
+ */
+async function runFullyFailingWriteCall(operation) {
+  let attempts = 0;
+  const mock = await startMockServer((req, res) => {
+    attempts += 1;
+    res.statusCode = 503;
+    res.end("");
+  });
+  try {
+    const res = await fetchConfluence(mock.baseUrl, { method: "GET" }, false, "write", operation);
+    assert.equal(res.status, 503);
+    assert.equal(attempts, 2, "write kind must retry exactly once before giving up");
+  } finally {
+    await mock.close();
+  }
+}
+
+/** Runs one logical fetchConfluence call (write kind) that fails once then succeeds. */
+async function runRetryThenSucceedWriteCall(operation) {
+  let attempt = 0;
+  const mock = await startMockServer((req, res) => {
+    attempt += 1;
+    if (attempt === 1) {
+      res.statusCode = 503;
+      res.end("");
+      return;
+    }
+    res.statusCode = 200;
+    res.setHeader("content-type", "application/json");
+    res.end("{}");
+  });
+  try {
+    const res = await fetchConfluence(mock.baseUrl, { method: "GET" }, false, "write", operation);
+    assert.equal(res.status, 200);
+    assert.equal(attempt, 2, "must retry once before succeeding");
+  } finally {
+    await mock.close();
+  }
+}
+
+/**
+ * Asserts that calling `fetchConfluence` while the breaker is open rejects with an
+ * `UpstreamFetchError` (so dispatch maps it to the `UpstreamError` tool-error code, not
+ * `InternalError` — an open breaker means Confluence itself has been failing, not that our code
+ * is broken) whose message stays informative: mentions the breaker, the operation name, and the
+ * until-timestamp.
+ */
+async function assertRejectsWithOpenBreaker(baseUrl, operation, failureMessage) {
+  let caught;
+  try {
+    await fetchConfluence(baseUrl, { method: "GET" }, false, "write", operation);
+  } catch (e) {
+    caught = e;
+  }
+  assert.ok(caught, `${failureMessage} (call unexpectedly resolved)`);
+  assert.ok(
+    caught instanceof UpstreamFetchError,
+    `${failureMessage}: expected an UpstreamFetchError so dispatch maps it to UpstreamError, got ${caught?.constructor?.name}`
+  );
+  assert.match(caught.message, /Circuit breaker open/);
+  assert.match(caught.message, new RegExp(operation.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(caught.message, /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/, "message must include the until-timestamp");
+}
 
 function startMockServer(handler) {
   return new Promise((resolve, reject) => {
@@ -299,6 +375,31 @@ test("fetchAllPageLabels paginates and add/remove label endpoints respond", asyn
   }
 });
 
+test("fetchAllPageLabels never returns more than the exact hard cap (D5, no overshoot)", async () => {
+  let requestCount = 0;
+  const labelsOf = (offset, count) =>
+    Array.from({ length: count }, (_, i) => ({ name: `label${offset + i + 1}`, prefix: "global" }));
+
+  const mock = await startMockServer((req, res) => {
+    requestCount += 1;
+    const url = new URL(req.url, "http://127.0.0.1");
+    const start = Number(url.searchParams.get("start"));
+    const limit = Number(url.searchParams.get("limit"));
+    assert.equal(limit, 50);
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ results: labelsOf(start, 50) }));
+  });
+  try {
+    const out = await fetchAllPageLabels(mock.baseUrl, "42", "PAT", false, 50, 120);
+    assert.equal(out.status, 200);
+    assert.equal(out.labels.length, 120, "must return exactly the hard cap, never more");
+    assert.equal(requestCount, 3, "must stop requesting once the hard cap is reached");
+    assert.deepEqual(out.labels.map((l) => l.name).slice(-1), ["label120"]);
+  } finally {
+    await mock.close();
+  }
+});
+
 test("fetchPageAttachments paginates and requests history,version expand", async () => {
   const mock = await startMockServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
@@ -464,6 +565,159 @@ test("uploadAttachment rebuilds the multipart body on retry instead of replaying
     });
     assert.equal(out.status, 201);
     assert.equal(attempt, 2, "write kind must retry exactly once on a 503");
+  } finally {
+    await mock.close();
+  }
+});
+
+test("fetchConfluence marks the circuit breaker exactly once per logical call, not once per retry attempt", async () => {
+  const operation = "breaker-threshold-write";
+
+  // Each of these calls exhausts both attempts (1 retry) on a persistent 503.
+  // Before the fix, markBreakerFailure fired on every failed attempt, so this
+  // loop of (BREAKER_FAILURE_THRESHOLD - 1) calls would have already opened
+  // the breaker (2 failures per call * 4 calls = 8 >= threshold of 5).
+  for (let i = 0; i < BREAKER_FAILURE_THRESHOLD - 1; i += 1) {
+    await runFullyFailingWriteCall(operation);
+  }
+
+  // The Nth fully-failed call is the one that must push the breaker open.
+  await runFullyFailingWriteCall(operation);
+
+  const closedMock = await startMockServer((req, res) => {
+    res.statusCode = 200;
+    res.end("{}");
+  });
+  await closedMock.close();
+  await assertRejectsWithOpenBreaker(
+    closedMock.baseUrl,
+    operation,
+    `breaker must be open after exactly ${BREAKER_FAILURE_THRESHOLD} fully-failed logical calls`
+  );
+});
+
+test("fetchConfluence resets the breaker failure count to zero after an eventual success, not just per attempt", async () => {
+  const operation = "breaker-success-reset-write";
+
+  // Build up some failures below the threshold.
+  await runFullyFailingWriteCall(operation);
+  await runFullyFailingWriteCall(operation);
+
+  // This call fails once, then succeeds on retry: it must call
+  // markBreakerSuccess and reset the failure count to zero, not leave any
+  // residual failure count behind (and must not itself count as a failure).
+  await runRetryThenSucceedWriteCall(operation);
+
+  // Confirmation: if the reset above had not happened, the 2 residual
+  // failures plus these 4 new ones would total 6 (>= threshold), opening the
+  // breaker mid-loop and making one of these calls reject unexpectedly.
+  for (let i = 0; i < BREAKER_FAILURE_THRESHOLD - 1; i += 1) {
+    await runFullyFailingWriteCall(operation);
+  }
+
+  // One more failure, counted fresh from the post-reset baseline, reaches
+  // the threshold and opens the breaker.
+  await runFullyFailingWriteCall(operation);
+
+  const closedMock = await startMockServer((req, res) => {
+    res.statusCode = 200;
+    res.end("{}");
+  });
+  await closedMock.close();
+  await assertRejectsWithOpenBreaker(
+    closedMock.baseUrl,
+    operation,
+    "breaker must reopen only after a fresh set of failures post-reset, proving the success cleared prior failures"
+  );
+});
+
+test("parseRetryAfterMs: integer seconds are converted to milliseconds", () => {
+  assert.equal(parseRetryAfterMs("1"), 1000);
+  assert.equal(parseRetryAfterMs("120"), 120_000);
+  assert.equal(parseRetryAfterMs("0"), 0);
+});
+
+test("parseRetryAfterMs: HTTP-date (IMF-fixdate) in the future resolves to a positive delay", () => {
+  const futureDate = new Date(Date.now() + 5000);
+  // toUTCString() produces the IMF-fixdate form, e.g. "Wed, 21 Oct 2015 07:28:00 GMT".
+  const ms = parseRetryAfterMs(futureDate.toUTCString());
+  assert.ok(ms !== undefined, "a future HTTP-date must parse to a defined delay");
+  // Allow slack for the time elapsed between building futureDate and parsing it.
+  assert.ok(ms > 3000 && ms <= 5000, `expected ~5000ms, got ${ms}`);
+});
+
+test("parseRetryAfterMs: missing, garbage, and negative values all return undefined", () => {
+  assert.equal(parseRetryAfterMs(undefined), undefined);
+  assert.equal(parseRetryAfterMs(null), undefined);
+  assert.equal(parseRetryAfterMs(""), undefined);
+  assert.equal(parseRetryAfterMs("not-a-date"), undefined);
+  assert.equal(parseRetryAfterMs("-5"), undefined);
+  const pastDate = new Date(Date.now() - 60_000).toUTCString();
+  assert.equal(parseRetryAfterMs(pastDate), undefined, "a past HTTP-date must not yield a negative delay");
+});
+
+test("computeRetryDelayMs: caps a large Retry-After on 429 at 15000ms", () => {
+  assert.equal(computeRetryDelayMs(1, 429, "9999"), 15_000);
+});
+
+test("computeRetryDelayMs: honors a small Retry-After on 429 without capping", () => {
+  assert.equal(computeRetryDelayMs(1, 429, "1"), 1000);
+});
+
+/** Upper bound matching retryDelayMs' formula (base * 2^(attempt-1) + up-to-100ms jitter, capped at 2000ms). */
+function retryDelayMsUpperBound(attempt) {
+  const RETRY_BASE_DELAY_MS = 250;
+  const RETRY_MAX_DELAY_MS = 2000;
+  return Math.min(RETRY_BASE_DELAY_MS * 2 ** Math.max(0, attempt - 1) + 100, RETRY_MAX_DELAY_MS);
+}
+
+function assertLooksLikeExponentialBackoff(delay, attempt) {
+  const RETRY_BASE_DELAY_MS = 250;
+  const lowerBound = RETRY_BASE_DELAY_MS * 2 ** Math.max(0, attempt - 1);
+  assert.ok(delay >= lowerBound, `attempt ${attempt}: delay ${delay} below lower bound ${lowerBound}`);
+  assert.ok(
+    delay <= retryDelayMsUpperBound(attempt),
+    `attempt ${attempt}: delay ${delay} above upper bound ${retryDelayMsUpperBound(attempt)}`
+  );
+}
+
+test("computeRetryDelayMs: falls back to exponential backoff when Retry-After is missing or invalid on 429", () => {
+  assertLooksLikeExponentialBackoff(computeRetryDelayMs(1, 429, undefined), 1);
+  assertLooksLikeExponentialBackoff(computeRetryDelayMs(1, 429, "garbage"), 1);
+});
+
+test("computeRetryDelayMs: ignores Retry-After on non-429 retryable statuses", () => {
+  assertLooksLikeExponentialBackoff(computeRetryDelayMs(1, 503, "1"), 1);
+});
+
+test("computeRetryDelayMs: exponential-backoff fallback stays within retryDelayMs' expected bounds", () => {
+  for (const attempt of [1, 2, 3]) {
+    assertLooksLikeExponentialBackoff(computeRetryDelayMs(attempt, 429, undefined), attempt);
+  }
+});
+
+test("fetchConfluence on 429 with Retry-After: 1 waits at least ~1s before retrying, then succeeds", async () => {
+  let attempt = 0;
+  const timestamps = [];
+  const mock = await startMockServer((req, res) => {
+    attempt += 1;
+    timestamps.push(Date.now());
+    if (attempt === 1) {
+      res.statusCode = 429;
+      res.setHeader("Retry-After", "1");
+      res.end("");
+      return;
+    }
+    res.statusCode = 200;
+    res.setHeader("content-type", "application/json");
+    res.end("{}");
+  });
+  try {
+    const res = await fetchConfluence(mock.baseUrl, { method: "GET" }, false, "read", "fetchConfluence-retry-after");
+    assert.equal(res.status, 200);
+    assert.equal(attempt, 2, "must retry exactly once before succeeding");
+    const elapsedMs = timestamps[1] - timestamps[0];
+    assert.ok(elapsedMs >= 950, `expected the retry to wait at least ~1s per Retry-After: 1, but waited only ${elapsedMs}ms`);
   } finally {
     await mock.close();
   }

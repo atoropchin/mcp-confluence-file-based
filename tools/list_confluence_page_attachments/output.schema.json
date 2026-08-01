@@ -8,19 +8,22 @@
   "properties": {
         "pageId": {
           "type": "string",
-          "pattern": "^[0-9]+$"
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the page whose attachments were listed (the resolved input target)."
         },
         "attachmentCount": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 100
+          "maximum": 100,
+          "description": "Number of attachments in the attachments array (items Confluence returned without a usable id are omitted from both the array and this count; capped at 100)."
         },
         "attachments": {
           "type": "array",
           "maxItems": 100,
           "items": {
             "$ref": "#/$defs/attachment"
-          }
+          },
+          "description": "Attachment metadata for the page, in the order returned by Confluence, up to the 100-item hard cap. Items missing a REST id are omitted since they would not be addressable by other calls."
         }
   },
   "required": ["pageId", "attachmentCount", "attachments"],
@@ -31,41 +34,42 @@
       "properties": {
         "attachmentId": {
           "type": "string",
-          "pattern": "^[0-9]+$"
+          "pattern": "^[0-9]+$",
+          "description": "Confluence content ID of the attachment; the canonical identifier for uploading a new version of this attachment."
         },
         "filename": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Original filename of the attachment. Omitted if Confluence did not return it."
         },
         "mediaType": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "MIME media type of the attachment, e.g. \"image/png\". Omitted if Confluence did not return it."
         },
         "fileSize": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Size of the attachment in bytes. Omitted if Confluence did not return it."
         },
         "version": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "description": "Version number of the attachment. Omitted if Confluence did not return it."
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "description": "Timestamp (ISO 8601) when the attachment was originally created. Omitted if Confluence did not return it."
         },
         "updatedAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "description": "Timestamp (ISO 8601) when this version of the attachment was saved. Omitted if Confluence did not return it."
         }
       },
       "required": [
-        "attachmentId",
-        "filename",
-        "mediaType",
-        "fileSize",
-        "version",
-        "createdAt",
-        "updatedAt"
+        "attachmentId"
       ]
     }
   }

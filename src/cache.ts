@@ -8,7 +8,6 @@ export const MCP_CACHE_FILE_PREFIX = "mcpcfb-";
 export const DEFAULT_BODY_FILE_MAX_BYTES = 0;
 export const DEFAULT_ATTACHMENT_MAX_BYTES = 5_242_880;
 const CACHE_DIR_MODE = 0o700;
-let cleanupInProgress: Promise<void> | null = null;
 
 function randomToken(): string {
   return crypto.randomBytes(4).toString("hex");
@@ -22,12 +21,6 @@ export function parseBodyFileByteLimit(raw: unknown): number {
   return Math.floor(parsed);
 }
 
-export function getBodyFileByteLimit(): number {
-  const raw = process.env.CONFLUENCE_BODY_FILE_MAX_BYTES;
-  if (!raw) return DEFAULT_BODY_FILE_MAX_BYTES;
-  return parseBodyFileByteLimit(raw);
-}
-
 /** Unlike body-file limits, "no limit" is not supported for attachment uploads (D9): 0 or invalid values fall back to the default. */
 export function parseAttachmentByteLimit(raw: unknown): number {
   const s = String(raw ?? "").trim();
@@ -35,10 +28,6 @@ export function parseAttachmentByteLimit(raw: unknown): number {
   const parsed = Number(s);
   if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_ATTACHMENT_MAX_BYTES;
   return Math.floor(parsed);
-}
-
-export function getAttachmentByteLimit(): number {
-  return parseAttachmentByteLimit(process.env.CONFLUENCE_ATTACHMENT_MAX_BYTES);
 }
 
 export function ensureCacheDir(cacheDir: string): void {
@@ -75,35 +64,6 @@ export function cleanupOldCacheFiles(cacheDir: string, ttlMs = CACHE_TTL_MS): vo
   }
 }
 
-export async function cleanupOldCacheFilesAsync(cacheDir: string, ttlMs = CACHE_TTL_MS): Promise<void> {
-  if (cleanupInProgress) return cleanupInProgress;
-  cleanupInProgress = (async () => {
-    try {
-      ensureCacheDir(cacheDir);
-      const now = Date.now();
-      const entries = await fs.promises.readdir(cacheDir, { withFileTypes: true });
-      for (const ent of entries) {
-        if (!ent.isFile()) continue;
-        if (!isManagedCacheFileName(ent.name)) continue;
-        const full = path.join(cacheDir, ent.name);
-        try {
-          const st = await fs.promises.stat(full);
-          if (now - st.mtimeMs > ttlMs) {
-            await fs.promises.unlink(full);
-          }
-        } catch {
-          // ignore single-file errors
-        }
-      }
-    } catch {
-      // ignore
-    } finally {
-      cleanupInProgress = null;
-    }
-  })();
-  return cleanupInProgress;
-}
-
 export function writeBodyToCache(
   cacheDir: string,
   maxBytes: number,
@@ -132,13 +92,29 @@ export function writeBodyToCache(
   return full;
 }
 
-export function readBodyFromFile(absPath: string, maxBytes: number): string {
+interface LocalFileErrorMessages {
+  emptyPath: string;
+  notAbsolute: (rawPath: string) => string;
+  symlink: (rawPath: string) => string;
+  statFailed: (msg: string) => string;
+  notRegularFile: (resolvedPath: string) => string;
+  tooLarge: (size: number, limitBytes: number) => string;
+}
+
+/**
+ * Shared local-file access policy for `readBodyFromFile` and `readBinaryFile`: validates that
+ * `absPath` is a non-empty absolute path, rejects symlinks, resolves the real path, and enforces
+ * `maxBytes` (0 = no limit). Returns the resolved path so callers can perform their own
+ * (text vs. binary) read step. Error wording is fully parameterized via `messages` so each
+ * caller's existing FileError/InvalidParams texts are preserved verbatim.
+ */
+function resolveLocalFile(absPath: string, maxBytes: number, messages: LocalFileErrorMessages): string {
   const s = String(absPath ?? "").trim();
   if (!s) {
-    throw new ToolError("InvalidParams", "content file path must be a non-empty string");
+    throw new ToolError("InvalidParams", messages.emptyPath);
   }
   if (!path.isAbsolute(s)) {
-    throw new ToolError("InvalidParams", `content file path must be absolute: ${s}`);
+    throw new ToolError("InvalidParams", messages.notAbsolute(s));
   }
 
   let lst: fs.Stats;
@@ -146,10 +122,10 @@ export function readBodyFromFile(absPath: string, maxBytes: number): string {
     lst = fs.lstatSync(s);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    throw new ToolError("FileError", `cannot stat content file: ${msg}`);
+    throw new ToolError("FileError", messages.statFailed(msg));
   }
   if (lst.isSymbolicLink()) {
-    throw new ToolError("InvalidParams", `content path must not be a symlink: ${s}`);
+    throw new ToolError("InvalidParams", messages.symlink(s));
   }
 
   let resolved = s;
@@ -164,16 +140,29 @@ export function readBodyFromFile(absPath: string, maxBytes: number): string {
     st = fs.statSync(resolved);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    throw new ToolError("FileError", `cannot stat content file: ${msg}`);
+    throw new ToolError("FileError", messages.statFailed(msg));
   }
 
   if (!st.isFile()) {
-    throw new ToolError("InvalidParams", `content path is not a regular file: ${resolved}`);
+    throw new ToolError("InvalidParams", messages.notRegularFile(resolved));
   }
   const limitBytes = Math.max(0, Math.floor(Number(maxBytes) || 0));
   if (limitBytes > 0 && st.size > limitBytes) {
-    throw new ToolError("InvalidParams", `content file is too large: ${st.size} bytes (limit ${limitBytes})`);
+    throw new ToolError("InvalidParams", messages.tooLarge(st.size, limitBytes));
   }
+
+  return resolved;
+}
+
+export function readBodyFromFile(absPath: string, maxBytes: number): string {
+  const resolved = resolveLocalFile(absPath, maxBytes, {
+    emptyPath: "content file path must be a non-empty string",
+    notAbsolute: (s) => `content file path must be absolute: ${s}`,
+    symlink: (s) => `content path must not be a symlink: ${s}`,
+    statFailed: (msg) => `cannot stat content file: ${msg}`,
+    notRegularFile: (resolvedPath) => `content path is not a regular file: ${resolvedPath}`,
+    tooLarge: (size, limitBytes) => `content file is too large: ${size} bytes (limit ${limitBytes})`,
+  });
 
   let content: string;
   try {
@@ -192,47 +181,14 @@ export function readBodyFromFile(absPath: string, maxBytes: number): string {
  * are arbitrary binary data, not XHTML text).
  */
 export function readBinaryFile(absPath: string, maxBytes: number): Buffer {
-  const s = String(absPath ?? "").trim();
-  if (!s) {
-    throw new ToolError("InvalidParams", "attachment file path must be a non-empty string");
-  }
-  if (!path.isAbsolute(s)) {
-    throw new ToolError("InvalidParams", `attachment file path must be absolute: ${s}`);
-  }
-
-  let lst: fs.Stats;
-  try {
-    lst = fs.lstatSync(s);
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    throw new ToolError("FileError", `cannot stat attachment file: ${msg}`);
-  }
-  if (lst.isSymbolicLink()) {
-    throw new ToolError("InvalidParams", `attachment file path must not be a symlink: ${s}`);
-  }
-
-  let resolved = s;
-  try {
-    resolved = fs.realpathSync(s);
-  } catch {
-    // keep original path, next stat call will surface error
-  }
-
-  let st: fs.Stats;
-  try {
-    st = fs.statSync(resolved);
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    throw new ToolError("FileError", `cannot stat attachment file: ${msg}`);
-  }
-
-  if (!st.isFile()) {
-    throw new ToolError("InvalidParams", `attachment file path is not a regular file: ${resolved}`);
-  }
-  const limitBytes = Math.max(0, Math.floor(Number(maxBytes) || 0));
-  if (limitBytes > 0 && st.size > limitBytes) {
-    throw new ToolError("InvalidParams", `attachment file is too large: ${st.size} bytes (limit ${limitBytes})`);
-  }
+  const resolved = resolveLocalFile(absPath, maxBytes, {
+    emptyPath: "attachment file path must be a non-empty string",
+    notAbsolute: (s) => `attachment file path must be absolute: ${s}`,
+    symlink: (s) => `attachment file path must not be a symlink: ${s}`,
+    statFailed: (msg) => `cannot stat attachment file: ${msg}`,
+    notRegularFile: (resolvedPath) => `attachment file path is not a regular file: ${resolvedPath}`,
+    tooLarge: (size, limitBytes) => `attachment file is too large: ${size} bytes (limit ${limitBytes})`,
+  });
 
   try {
     return fs.readFileSync(resolved);

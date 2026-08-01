@@ -12,8 +12,9 @@ import {
 import { handleUpdateConfluencePage } from "./update-page.js";
 import { handleCreateConfluencePage } from "./create-page.js";
 import { handleMoveConfluencePage } from "./move-page.js";
-import { structuredError } from "../responses.js";
+import { errorResult } from "../responses.js";
 import { formatAjvErrors } from "../validation.js";
+import { UpstreamFetchError } from "../confluence-api.js";
 import { ToolError, type ToolErrorCode } from "../tool-error.js";
 import type { ToolContext, ToolHandler } from "../app-types.js";
 import type { ToolResult } from "../types.js";
@@ -48,7 +49,7 @@ export async function handleToolCall(
   if (validatorPair) {
     const valid = validatorPair.validateInput(args ?? {});
     if (!valid) {
-      return structuredError("InvalidParams", formatAjvErrors(validatorPair.validateInput.errors));
+      return errorResult("InvalidParams", formatAjvErrors(validatorPair.validateInput.errors));
     }
   }
 
@@ -56,20 +57,29 @@ export async function handleToolCall(
   try {
     result = await handler(ctx, args);
   } catch (e) {
-    if (e instanceof ToolError) return structuredError(e.code, e.message);
-    if (e instanceof McpError) return structuredError(mcpErrorToToolErrorCode(e), e.message);
+    if (e instanceof ToolError) return errorResult(e.code, e.message);
+    if (e instanceof McpError) return errorResult(mcpErrorToToolErrorCode(e), e.message);
+    if (e instanceof UpstreamFetchError) return errorResult("UpstreamError", e.message);
     const message = e instanceof Error ? e.message : String(e);
-    return structuredError("InternalError", message);
+    return errorResult("InternalError", message);
   }
 
   if (validatorPair && !result.isError) {
     const validOutput = validatorPair.validateOutput(result.structuredContent);
     if (!validOutput) {
-      return structuredError(
+      return errorResult(
         "InternalError",
         `tool result does not match output schema: ${formatAjvErrors(validatorPair.validateOutput.errors)}`
       );
     }
+  }
+
+  if (ctx.cfg.textContentCompat && !result.isError && result.structuredContent) {
+    return {
+      ...result,
+      content: [...result.content, { type: "text", text: JSON.stringify(result.structuredContent) }],
+      structuredContent: result.structuredContent,
+    };
   }
 
   return result;

@@ -11,6 +11,34 @@ test("parseConfluencePageRef parses query pageId", () => {
   assert.deepEqual(parsed, { kind: "id", pageId: "191004076" });
 });
 
+test("parseConfluencePageRef rejects non-numeric query pageId with an InvalidParams ToolError", () => {
+  assert.throws(
+    () =>
+      parseConfluencePageRef(
+        "https://confluence.example.com/pages/viewpage.action?pageId=abc",
+        "https://confluence.example.com"
+      ),
+    (err) =>
+      err instanceof ToolError &&
+      err.code === "InvalidParams" &&
+      /Invalid pageId in pageUrl query string/.test(err.message)
+  );
+});
+
+test("parseConfluencePageRef rejects mixed alphanumeric query pageId with an InvalidParams ToolError", () => {
+  assert.throws(
+    () =>
+      parseConfluencePageRef(
+        "https://confluence.example.com/pages/viewpage.action?pageId=12abc",
+        "https://confluence.example.com"
+      ),
+    (err) =>
+      err instanceof ToolError &&
+      err.code === "InvalidParams" &&
+      /Invalid pageId in pageUrl query string/.test(err.message)
+  );
+});
+
 test("parseConfluencePageRef parses display URL", () => {
   const parsed = parseConfluencePageRef(
     "/display/LOYAL/audit-service",
@@ -47,6 +75,29 @@ test("resolvePageRef throws InvalidParams for an unparseable pageUrl", async () 
   await assert.rejects(
     () => resolvePageRef("not-a-confluence-url", "", "https://confluence.example.com", "PAT", false, noopDeps),
     (err) => err instanceof ToolError && err.code === "InvalidParams" && /Could not parse/.test(err.message)
+  );
+});
+
+test("resolvePageRef throws InvalidParams for a non-numeric query pageId without calling the REST dep", async () => {
+  const deps = {
+    fetchPageJsonByDisplay: async () => {
+      throw new Error("must not be called for an invalid pageId");
+    },
+  };
+  await assert.rejects(
+    () =>
+      resolvePageRef(
+        "https://confluence.example.com/pages/viewpage.action?pageId=12abc",
+        "",
+        "https://confluence.example.com",
+        "PAT",
+        false,
+        deps
+      ),
+    (err) =>
+      err instanceof ToolError &&
+      err.code === "InvalidParams" &&
+      /Invalid pageId in pageUrl query string/.test(err.message)
   );
 });
 

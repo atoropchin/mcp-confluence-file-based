@@ -6,7 +6,7 @@ export function structuredSuccess(payload: Record<string, unknown>): ToolSuccess
   return { content: [], structuredContent: payload };
 }
 
-/** Error tool result: isError is set, structuredContent follows the unified error contract. */
-export function structuredError(code: ToolErrorCode, message: string): ToolErrorResult {
-  return { content: [], isError: true, structuredContent: { error: { code, message } } };
+/** Error tool result: isError is set, the unified error contract is serialized into a single text block. */
+export function errorResult(code: ToolErrorCode, message: string): ToolErrorResult {
+  return { content: [{ type: "text", text: JSON.stringify({ error: { code, message } }) }], isError: true };
 }
